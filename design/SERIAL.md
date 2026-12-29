@@ -125,7 +125,7 @@ Only when no edit is in progress, classify a complete nonempty line by its first
 
 A top-level line beginning with a command introducer must be exactly a valid command. For example <ins><code>^00</code></ins>, <ins><code>^1X</code></ins>, <ins><code>&gt;2</code></ins>, <ins><code>*S100</code></ins>, <ins><code>*s</code></ins>, <ins><code>*s-1</code></ins>, <ins><code>*p1.5</code></ins> and <ins><code>*p100␠</code></ins> (␠ denotes a literal trailing space) are invalid commands, not text or partial commands. Do not trim leading/trailing whitespace or accept a new syntax. A leading space followed by a command introducer is text, just as before. Lowercase `s` and `p` are case-sensitive. Numeric leading zeros remain valid when the resulting duration is positive and in range.
 
-The interpretation modifiers `_`, `$`, `#`, `%` are ordinary text at this layer; the Playback Encoder interprets them. No escaping or quoting rule is introduced. Existing limitations of starting a new message with a reserved command prefix are not silently changed.
+The interpretation modifiers `_`, `$`, `#`, `%` are ordinary text at this layer; the Playback Encoder interprets them. Although underscore has a Morse code representation, `_` is reserved as the switch to Morse mode and cannot be encoded as literal underscore punctuation. No escaping or quoting rule is introduced. Existing limitations of starting a new message with a reserved command prefix are not silently changed.
 
 ### 4.1 Numeric validation
 

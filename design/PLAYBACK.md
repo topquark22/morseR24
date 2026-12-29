@@ -111,7 +111,7 @@ Every message cycle starts in MORSE mode, regardless of the last interpretation 
 | `#` | UNARY |
 | `%` | CHESS |
 
-These are the existing modifiers and remain valid at any position in a message. A modifier itself generates no mark, no artificial gap and no output-level change. Its effect is on subsequent characters. Consecutive modifiers are accepted, with the last modifier determining the current interpretation. A modifier does not reset a previously scheduled trailing gap or truncate an active sequence.
+These are the existing modifiers and remain valid at any position in a message. A modifier itself generates no mark, no artificial gap and no output-level change. Its effect is on subsequent characters. Consecutive modifiers are accepted, with the last modifier determining the current interpretation. A modifier does not reset a previously scheduled trailing gap or truncate an active sequence. Although underscore has a Morse code representation, morseR24 reserves `_` for switching to Morse mode; encoding a literal underscore is intentionally unsupported.
 
 Do not add escape syntax, new accepted characters, mode-specific command-line settings or new USB commands as part of this engine. Case folding for the supported ASCII letters is internal to encoding; retain the original message bytes for persistence and diagnostics.
 
