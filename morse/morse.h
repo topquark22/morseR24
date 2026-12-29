@@ -43,9 +43,10 @@ const PROGMEM int PIN_PWR1 = A1;
 
 // radio channel (allow to override at compile time)
 // Which RF channel to communicate on, 0-125
-// default 118 = 88 + 10 + 20
+// Note: 1-82 are legal in Canada
+// default 70 = 40 + 10 + 20
 #ifndef MORSER24_RADIO_CHANNEL_BASE
-  #define MORSER24_RADIO_CHANNEL_BASE 88
+  #define MORSER24_RADIO_CHANNEL_BASE 40
 #endif
 const int CHANNEL_BASE = MORSER24_RADIO_CHANNEL_BASE;
 const PROGMEM int PIN_CH10 = A2; // if not wired low, add 10 to CHANNEL_BASE
