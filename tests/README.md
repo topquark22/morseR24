@@ -1,0 +1,89 @@
+# Host regression tests
+
+The Phase 1 and Phase 2 regression tests run the actual sketch and component
+implementations on a host computer, using simulated Arduino, EEPROM and RF24
+interfaces. They do not require an Arduino board, radio, or Arduino IDE.
+
+## Running the tests
+
+Requirements:
+
+- A POSIX environment (Linux, WSL, or Cygwin), Bash, and a C++11-capable
+  GCC (g++) compiler.
+- GNU coreutils (`timeout` and `sha256sum`).
+- A local copy of [GPIOUtils](https://github.com/topquark22/GPIOUtils),
+  version 2.4.4 (the version used to establish these regression baselines).
+
+From the repository root, run:
+
+```bash
+bash tests/run.sh /path/to/GPIOUtils
+```
+
+Supply the GPIOUtils library directory containing `src/`, not the `src/`
+directory itself. The script accepts paths containing spaces and can also be
+run from another working directory. It does not download dependencies.
+
+The script defaults to g++ with undefined-behaviour sanitization enabled.
+If that sanitizer is unavailable on your host, run:
+
+```bash
+SANITIZE=0 bash tests/run.sh /path/to/GPIOUtils
+```
+
+Set `CXX` to select a different compatible compiler. The script builds and
+runs all tests in these three configurations, stopping on any assertion,
+timeout, compilation failure, sanitizer failure, or trace mismatch:
+
+| Configuration | Simulated board/build |
+| --- | --- |
+| pwm | Nano, PWM enabled |
+| no-pwm | Nano, PWM explicitly disabled |
+| uno | Uno (six analog inputs), PWM unavailable |
+
+All generated executables, objects and traces are stored under
+`tests/.build/` (ignored by Git).
+
+## Coverage
+
+| Test | Coverage |
+| --- | --- |
+| startup | All 256 startup configurations, all message banks, and fixed-at-reset jumper configuration |
+| store | EEPROM layout, bounded reads, initialization, settings and staging/rollback |
+| fr05 | Timing validation, overflow and 32-bit delay bounds |
+| fr07, output | GPIO polarity, PWM/ADC, secondary output, and fault/status behaviour |
+| fr10 | Startup faults, diagnostics, rollover, EEPROM preservation and radio error handling |
+| fr13, encoder | Morse and alternate encoding modes, byte classification, spacing and bounded encoding |
+| item1 | Phase 1 audit regression: editor, clear, persistence, radio and local manual output |
+| editor, serial, reset-repro | Command framing, line/message limits, truncation, blank-line commit/clear, follower commands and reset during entry |
+| manual | Blocking key handling, manual control and interruption |
+| playback | Playback enable/disable, repeat, resume and interruption |
+| radio-direct | Cached packets, byte order, receive rollback, role guards and message boundaries |
+| end-to-end | All 241 stored message lengths (0–240 bytes), transmission of exactly one empty terminator, reception and stable EEPROM on subsequent playback |
+| playback-trace | 3,753 deterministic playback traces |
+| radio-trace | 30,295 deterministic radio transmission traces, including fragment failures and control packets |
+| application-trace | Complete master, standalone and slave interaction traces |
+
+The trace tests compare SHA-256 digests against `expected.sha256` rather
+than storing several megabytes of trace files. The playback/application
+references come from the verified Phase 2 blocking refactor; the radio
+references include the Phase 2 audit's duplicate-terminator correction.
+The runner never changes the expected digests. If a trace fails, inspect
+the actual file in `tests/.build/<configuration>/` and compare it with a
+run of the known-good revision. Update the expected digests only after
+reviewing and approving the intended behavioural changes.
+
+Some tests deliberately characterize the existing blocking behaviour and
+known deferred technical debt (see [LONG_PASTA.md](../design/LONG_PASTA.md)).
+When intentionally changing that behaviour in later phases, revise the
+affected assertions/traces along with the implementation, not merely to
+make a failing test pass.
+
+## Limitations
+
+These are host-side regression tests, not an AVR simulator. The mocks
+record delays and I/O rather than exercising real timing, electrical
+levels, interrupts, serial receive-buffer loss, RF propagation, or actual
+EEPROM writes. Host object sizes and integer/pointer widths may differ
+from AVR. An Arduino build and tests on the actual hardware are still
+required.

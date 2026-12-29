@@ -16,6 +16,8 @@ Install the RF24 library from TMRh20,Avamander version 1.4.7 or greater.
 
 Install [GPIOUtils](https://github.com/topquark22/GPIOUtils) version 2.4.4 or greater for PWM-enabled builds.
 
+The host-side [regression test harness](tests/README.md) can be run without Arduino hardware.
+
 ## Initialization
 
 Upload **morse/morse.ino**. The sketch will work initially with Arduino factory settings (EEPROM set to all 0xFF). When a previously unused message bank is selected, it is initialized with an empty message and the default settings.
