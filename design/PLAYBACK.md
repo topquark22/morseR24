@@ -20,7 +20,7 @@ The engine shall:
 - Operate within the flash and SRAM constraints of the classic Nano/Uno.
 - Preserve **HW-01** (existing wiring), **SER-01** (USB text input and commands), and **EE-01** (existing EEPROM layout and data). This design neither changes the user interface nor introduces new persistent settings.
 
-Playback applies identically in standalone, master and slave roles. Radio transport, manual-control leases, editing, EEPROM persistence and GPIO/PWM arbitration are not the engine's responsibility. Rare message updates and speed/pause setting changes are explicit exceptions to uninterrupted output timing. The application controller may cancel playback at any point during local entry, radio transfer, replacement or a validated timing change and restart from the beginning of the appropriate message with the current settings after completion (after a full inter-message pause for a timing change); there is no requirement for a seamless handover, saved playback position or timing compensation during the update. Rare synchronous EEPROM saves remain an allowed exception to normal cooperative execution; stop playback before a long message save.
+Playback applies identically in standalone, master and slave roles. Radio transport, the remote manual-control timeout, editing, EEPROM persistence and GPIO/PWM arbitration are not the engine's responsibility. Rare message updates and speed/pause setting changes are explicit exceptions to uninterrupted output timing. The application controller may cancel playback at any point during local entry, radio transfer, replacement or a validated timing change and restart from the beginning of the appropriate message with the current settings after completion (after a full inter-message pause for a timing change); there is no requirement for a seamless handover, saved playback position or timing compensation during the update. Rare synchronous EEPROM saves remain an allowed exception to normal cooperative execution; stop playback before a long message save.
 
 ## 2. Separation of responsibilities
 
@@ -384,7 +384,7 @@ Use a mock millisecond clock (or equivalent deterministic timer adapter around t
 - Inject delayed service; check that the current mark is deasserted on servicing, subsequent marks retain their nominal duration (no compressed catch-up), and the cursor advances at most the bounded number of operations defined for one service call.
 - Test milliseconds rollover around UINT32_MAX with a mark, space and message pause spanning wrap. Test the one-day pause and 10:1 boundaries for new settings, including both endpoints and adjacent invalid values; reject zero, out-of-range and overflowing durations before multiplying. Verify otherwise usable legacy timing values outside the new-input limits remain usable.
 - Exercise a message containing a long run of zero-time modifiers and verify the main loop continues servicing other work between preparation steps.
-- Exercise an explicit long synchronous EEPROM commit only after playback cancellation, then restart; verify it does not elongate an existing asserted mark or consume a manual-control lease unnoticed.
+- Exercise an explicit long synchronous EEPROM commit only after playback cancellation, then restart; verify it does not elongate an existing asserted mark or prevent detection of a remote manual-control timeout.
 - Record character/error events once per consumed byte/cycle; simulate blocked log output and verify engine timing remains independent of diagnostics.
 
 ### 8.3 Target hardware tests
