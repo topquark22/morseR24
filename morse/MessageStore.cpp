@@ -120,7 +120,7 @@ void MessageStore::beginStaging(Stage stage) {
 }
 
 bool MessageStore::appendStaged(const byte* data, size_t length) {
-  const size_t limit = stage_ == Stage::SERIAL ? MAX_SERIAL_LENGTH : MESSAGE_SIZE;
+  const size_t limit = stage_ == Stage::SERIAL_INPUT ? MAX_SERIAL_LENGTH : MESSAGE_SIZE;
   if (stage_ == Stage::NONE || length > limit - stagedLength_ ||
       (length > 0 && (!data || (stagedLength_ == 0 && data[0] == NOT_SET)))) {
     discardStaged();
@@ -148,7 +148,7 @@ void MessageStore::discardStaged() {
 }
 
 bool MessageStore::commitStaged() {
-  if (stage_ == Stage::NONE || (stage_ == Stage::SERIAL && stagedLength_ == 0)) {
+  if (stage_ == Stage::NONE || (stage_ == Stage::SERIAL_INPUT && stagedLength_ == 0)) {
     return false;
   }
   messageLength_ = stagedLength_;

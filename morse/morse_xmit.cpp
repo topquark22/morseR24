@@ -265,7 +265,7 @@ void loop_XMIT() {
 
     enableDisplay(false);
     messageChanged = true;
-    messageStore.beginStaging(MessageStore::Stage::SERIAL);
+    messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
 
     Serial.print(F("-- Append to message (max "));
     Serial.print(LINE_SIZE - 1, DEC);
@@ -278,7 +278,7 @@ void loop_XMIT() {
         }
         Serial.println(F("-- Enter a nonempty message"));
       } else if (!lineRead || !messageStore.appendStaged(line, line_len)) {
-        messageStore.beginStaging(MessageStore::Stage::SERIAL);
+        messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
         Serial.println(F("Invalid message; entry cleared. Enter message from the beginning."));
       } else {
         previewMessage();

@@ -20,7 +20,7 @@ public:
 
   enum class Stage : uint8_t {
     NONE,
-    SERIAL,
+    SERIAL_INPUT,
     RADIO
   };
 
