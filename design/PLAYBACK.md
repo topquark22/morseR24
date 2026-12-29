@@ -1,6 +1,6 @@
 # morseR24 v7 — Non-blocking Message Playback Engine
 
-Status: proposed detailed design; no implementation
+Status: agreed detailed design; no v7 playback implementation
 Parent design: [V7.md](V7.md), especially sections 3.3, 4, 5 and 6.
 Development branch: `v7`
 
@@ -149,7 +149,7 @@ A literal space in a custom mode adds its silence to the preceding character's e
 
 International Morse uses T inside a letter, 3T between letters and 7T between words. The existing source correctly emits the first two; its implementation adds 8T for a literal space after the preceding character has already contributed 3T. The total is therefore 11T. This design corrects the total to 7T.
 
-Proposed simple streaming gap policy:
+Agreed simple streaming gap policy:
 
 1. Emit a trailing gap of 3T after every completed valid Morse data character.
 2. If the next effective item is the first Morse-mode space following that Morse data character, add 4T, giving a nominal combined silence of 7T. Zero-time modifiers do not invalidate this eligibility.
@@ -158,7 +158,7 @@ Proposed simple streaming gap policy:
 5. The eligibility flag is reset after the first space extension, a non-Morse timed item, an invalid character, or message-cycle restart. A mode modifier itself contributes no time and does not change the flag.
 6. If a space in a custom mode follows a Morse character, apply the custom space rule, not the Morse extension. If a Morse space follows a non-Morse data character, keep that character's existing trailing gap and add the standalone 7T Morse space.
 
-Only the ordinary one-space inter-word correction is mandated by FR-13. The precise leading, repeated, trailing and mixed-mode space policy above is a proposed explicit interpretation to review before implementation; it avoids implicitly changing the serial input or collapsing deliberate spaces. There is no need for a full-message lookahead pass.
+FR-13 mandates the ordinary one-space inter-word correction. The agreed leading, repeated, trailing and mixed-mode space policy above avoids implicitly changing the serial input or collapsing deliberate spaces. There is no need for a full-message lookahead pass.
 
 For example, the nominal timeline for `E E` is:
 
@@ -203,7 +203,7 @@ For `%e2e4` the encoded data characters are:
 | e | 5 dots | 4T |
 | 4 | 4 dots | 7T, then P at message end |
 
-Do not introduce a chess-move grammar; the current format interprets each supported character independently. A comma is currently rejected by the validator even though an unreachable branch attempts to implement it. Maintain that existing visible behavior until a separate decision explicitly approves changing the encoding format.
+Do not introduce a chess-move grammar; the current format interprets each supported character independently. Commas are invalid in chess mode and produce the ordinary invalid-character diagnostic. The unreachable comma branch in the legacy implementation was removed on v7; do not add comma support.
 
 ### 4.6 Invalid characters
 
@@ -293,8 +293,8 @@ The engine is cooperative and does not use a new hardware timer interrupt, busy-
 
 - Use `uint32_t` for millisecond durations and time arithmetic, including intermediate multiplication. Never pass a duration through a signed 16-bit AVR `int`.
 - Validate positive dot and pause settings and all multiplied phase durations before start. Each current phase uses at most 12 dot units; a checked multiply must reject overflow (the representability limit for a 12T duration is T <= UINT32_MAX / 12).
-- For newly entered or received timing settings, require 10T <= P <= 86,400,000 ms (one day), inclusive, as specified in SERIAL.md; check T <= P / 10 to avoid overflow. Keep intervals consistent with the application's rollover-safe timer policy. If other deadline checks use signed-delta comparisons, keep intervals below half the counter range. Apply runtime arithmetic and timer safety checks to legacy EEPROM settings without imposing the new-input sanity limits on otherwise usable values or silently rewriting them.
-- Snapshot timing settings at start/restart for consistent steady-state playback. A valid speed or pause change cancels active playback immediately, including mid-mark or mid-gap, then updates RAM and EEPROM and waits a full resulting P after the save before restarting from the beginning with the new settings. A speed change uses the current P; a pause change uses the new P. Another accepted timing command during MESSAGE_PAUSE replaces the pending restart with a fresh full pause after its save. No phase-boundary coordination, preservation of position or timing compensation is required. In manual mode update settings without forcing the logical signal OFF or changing ownership; when paused after a failed reception, remain paused.
+- For newly entered or received timing settings, require 10T <= P <= 86,400,000 ms (one day), inclusive, as specified in SERIAL.md; check T <= P / 10 to avoid overflow. Keep intervals consistent with the application's rollover-safe timer policy. If other deadline checks use signed-delta comparisons, keep intervals below half the counter range. Apply runtime arithmetic and timer safety checks to legacy EEPROM settings without imposing the new-input sanity limits on otherwise usable values or silently rewriting them. If initialized EEPROM values cannot be used safely, enter persistent FAULT as specified in V7.md and OUTPUT.md, reporting the offending field on the serial console; no in-memory defaults or automatic repair.
+- Snapshot timing settings at start/restart for consistent steady-state playback. A valid speed or pause change cancels active playback immediately, including mid-mark or mid-gap, then updates RAM and EEPROM and waits a full resulting P after the save before restarting from the beginning with the new settings. A speed change uses the current P; a pause change uses the new P. Another accepted timing command during MESSAGE_PAUSE replaces the pending restart with a fresh full pause after its save. No phase-boundary coordination, preservation of position or timing compensation is required. In transmitter/remote manual mode update settings without forcing the logical signal OFF or changing ownership; when paused after a failed reception, remain paused. A slave in local-key mode ignores setting commands.
 - Anchor each phase to its actual start using `OneShotEvent`. When service is late, advance normally from the phase that just expired. Do not emit compressed catch-up marks or skip a required silence to maintain an artificial absolute schedule.
 - A cooperative loop will make a phase somewhat longer if servicing occurs after its deadline. Millisecond quantization and output-application overhead also limit precision. Measure both individual phase error and cumulative cycle drift. Use the parent design's initial normal radio-service interval target of 2 ms as an engineering goal, not a guaranteed waveform precision.
 - If a significant unexpected stall occurs with an asserted signal, deassert at the next service opportunity and apply the application-controller fault/restart policy. Determine the stall threshold after hardware testing. This is not a substitute for independent hardware safety protection.
@@ -308,21 +308,21 @@ The mode controller owns all decisions in this table; the playback engine provid
 
 | Event | Playback behavior |
 |-------|-------------------|
-| Power-up / reset | Play the stored committed message if configured for normal playback and nonempty; otherwise remain idle. Start with Morse interpretation and output OFF. |
+| Power-up / reset | Play the stored committed message if valid, configured for normal playback and nonempty; otherwise follow the mode controller (including startup-held key selection, idle for an empty message or persistent FAULT for invalid EEPROM). Normal playback starts with Morse interpretation and output OFF. |
 | New valid local message committed | Cancel old playback before replacing its buffer and saving. Start the new committed message from its beginning once permitted. |
-| Valid received message committed | Same as local commit. No partial radio assembly reaches the encoder. |
+| Valid received message committed | Same as local commit. No partial radio assembly reaches the encoder; slave local-key mode ignores all packets until reset. |
 | New local edit/receive transaction underway | Suspend playback and deassert output only on the device doing the editing or receiving. Entering or remaining in the master editor initiates no radio traffic and does not interrupt autonomous slave playback. Do not preserve the affected device's waveform timing or cursor position during the update. Do not replace the active message until validated. |
 | Failed / incomplete radio message reception | Discard staged text; retain the previous committed message in RAM and EEPROM. Keep the engine SUSPENDED and logical output OFF. Do not restart until explicit resume (normally successful ^ synchronization or a new valid received message); a deliberate newer manual command can take ownership as usual. |
 | Serial clear / received explicit empty message | Cancel, request OFF, clear the committed message through the store; remain idle. |
-| `^0`, `^1`, local code-key takeover or corresponding valid remote manual state | Cancel current playback and hand ownership to manual control, without waiting for a dot, dash, character or pause. Engine remains suspended. |
-| `^` resume/synchronize | Cancel/reset and enter MESSAGE_PAUSE for the full configured P, then start committed playback from the beginning once the controller permits. In master mode initiate the one synchronization at pause expiry; the slave starts on successful message commit without an extra pause. Empty message remains idle and may synchronize immediately. No legacy 6T guard. |
+| `^0`, `^1`, local code-key takeover or corresponding valid remote manual state | Cancel current playback and hand ownership to manual control, without waiting for a dot, dash, character or pause. Engine remains suspended. On a slave, local key takeover discards incomplete staging and ignores all radio traffic until physical reset. |
+| `^` resume/synchronize | Cancel/reset and enter MESSAGE_PAUSE for the full configured P, then start committed playback from the beginning once the controller permits. In master mode initiate the one message-only synchronization at pause expiry, without changing any settings; the slave starts on successful message commit without an extra pause. Empty message remains idle and may synchronize immediately. No legacy 6T guard. |
 | Valid `*s` or `*p` during playback | Cancel at any point, save validated settings in RAM/EEPROM, then enter MESSAGE_PAUSE for the full resulting P and restart from the beginning with the new timing snapshot. A later mode-changing action cancels that pending restart. |
-| Valid `*s` or `*p` during manual control or paused after reception failure | Update settings in RAM/EEPROM for future playback; retain the current mode, do not force manual output OFF and do not resume playback. |
-| `>0`, `>1` / follower change | Applied by the output controller and persisted according to the application policy; does not change the playback cursor or encoding mode. |
+| Valid `*s` or `*p` during transmitter/remote manual control or paused after reception failure | Update settings in RAM/EEPROM for future playback; retain the current mode, do not force manual output OFF and do not resume playback. |
+| `>0`, `>1` / follower change | Applied by the output controller and persisted according to the application policy; does not change the playback cursor or encoding mode. Slave local-key mode ignores remote follower commands. |
 | Unrelated radio packet / incomplete serial input | The engine is not responsible for deciding mode transitions merely because bytes are pending. The controller identifies the start of an update or other event requiring interruption; radio/serial servicing continues regardless of playback phase. |
-| Fault / failsafe requiring safe output | Cancel and deassert playback, clear pending phase; no automatic restoration of a previous ON command. |
+| Fault / failsafe requiring safe output | Cancel and deassert playback, clear pending phase; no automatic restoration of a previous ON command. Persistent FAULT requires physical investigation and reset; report its specific cause once on the serial console. |
 
-The exact manual-control and update failure/cancellation policy is defined elsewhere in v7; these engine operations do not imply a new serial command or a new radio protocol. Master and slave independently generate their waveforms from their own stored text and duration settings, which may differ. Only a successful message commit or explicit ^ synchronizes the message; local editing does not itself send radio traffic or stop the other device. This design does not promise sample-accurate synchronization of their clocks.
+The exact manual-control and update failure/cancellation policy is defined elsewhere in v7; these engine operations do not imply a new serial command or a new radio protocol. Master and slave independently generate their waveforms from their own stored text and duration settings, which may differ. Only a successful local message commit or explicit ^ initiates synchronization of the message, with no effect on settings; local editing does not itself send radio traffic or stop the other device. This design does not promise sample-accurate synchronization of their clocks.
 
 ## 7. Resources and diagnostics
 
@@ -356,9 +356,10 @@ Test the pure encoding cursor without a radio, GPIO or EEPROM. Compare nominal M
 |-------|-----------------|
 | Every uppercase/lowercase Morse letter, digit, and supported punctuation | Exact existing mark pattern; T between marks and 3T trailing. |
 | `E E` | Dot, continuous 7T silence, dot, trailing 3T. |
-| `E  E` | Proposed repeated-space rule: continuous 14T between dots. |
-| ` E ` | Proposed leading 7T, dot, trailing 7T; P additional at repeat. |
+| `E  E` | Repeated-space rule: continuous 14T between dots. |
+| ` E ` | Leading 7T, dot, trailing 7T; P additional at repeat. |
 | `E_ E` | Modifier contributes no time; ordinary Morse word gap still 7T. |
+| `E$ 5`, `$5_ E` | Mixed-mode spaces: 9T from E to hex 5; 14T from hex 5 to Morse E. |
 | `$0`, `$F`, `$5`, lowercase a–f | Four correctly ordered zero/one marks, T between them, 7T trailing. |
 | `$0 F` | 13T between the last mark of 0 and the first mark of F. |
 | `#0` through `#9` | Correct zero dash or n dots, T between marks, 3T trailing. |
@@ -371,7 +372,7 @@ Test the pure encoding cursor without a radio, GPIO or EEPROM. Compare nominal M
 | Empty, maximum supported data length and valid legacy full-area record | No out-of-bounds access, correct termination behavior, no additional pulse after end. |
 | Cycle ending in non-Morse mode | Next cycle starts in Morse, even if the first byte is an ordinary character. |
 
-For Morse table construction, exhaustively test all supported data characters against the existing baseline mark mappings, not just SOS. Keep tests for proposed edge-space behavior separate so that changing that policy deliberately does not obscure regressions in ordinary Morse or the custom encodings.
+For Morse table construction, exhaustively test all supported data characters against the existing baseline mark mappings, not just SOS. Test agreed edge-space behavior explicitly alongside ordinary Morse and the custom encodings.
 
 ### 8.2 State and timing tests
 
@@ -380,7 +381,7 @@ Use a mock millisecond clock (or equivalent deterministic timer adapter around t
 - Start a nonempty message, verify initial state, every transition and the repeat pause; an empty message remains OFF.
 - At exactly the phase deadline, confirm transition. Just before the deadline, confirm no premature transition.
 - Test cancellation during PREPARE, MARK, SPACE and MESSAGE_PAUSE; expect immediate OFF when playback owns the signal and no new mark on later services. Test repeated cancellation and restart.
-- Verify start/reset twice, repeat, message replacement, manual ownership transfer, and timing changes during playback versus manual or paused mode. Verify a full configured P after explicit resume, including repeated resume/timing changes and cancellation before expiry; verify a full resulting P after each timing save while playing (including another timing change during that pause), no change of manual ownership or forced OFF, and cancellation of the pending restart on manual takeover. Verify an incomplete radio reception leaves the stored message unchanged and engine suspended until deliberate resume. Ensure a stale timer or queued logical request cannot assert a cancelled waveform.
+- Verify start/reset twice, repeat, message replacement, manual ownership transfer, and timing changes during playback versus manual or paused mode. Verify a full configured P after explicit resume, including repeated resume/timing changes and cancellation before expiry; verify a full resulting P after each timing save while playing (including another timing change during that pause), no change of manual ownership or forced OFF, and cancellation of the pending restart on manual takeover. Verify an incomplete radio reception leaves the stored message unchanged and engine suspended until deliberate resume. Verify slave local-key mode ignores all message/setting/manual packets until reset and that invalid EEPROM triggers a persistent FAULT without starting playback. Ensure a stale timer or queued logical request cannot assert a cancelled waveform.
 - Inject delayed service; check that the current mark is deasserted on servicing, subsequent marks retain their nominal duration (no compressed catch-up), and the cursor advances at most the bounded number of operations defined for one service call.
 - Test milliseconds rollover around UINT32_MAX with a mark, space and message pause spanning wrap. Test the one-day pause and 10:1 boundaries for new settings, including both endpoints and adjacent invalid values; reject zero, out-of-range and overflowing durations before multiplying. Verify otherwise usable legacy timing values outside the new-input limits remain usable.
 - Exercise a message containing a long run of zero-time modifiers and verify the main loop continues servicing other work between preparation steps.
@@ -402,12 +403,12 @@ Acceptance is based on observed tolerances and responsiveness, not just absence 
 
 ## 9. Decisions and implementation boundaries
 
-The proposed design favors straightforward cooperation over a scheduler framework or interrupt-driven waveform generator. It specifies the core playback behavior sufficiently for an incremental implementation after approval; the following remain explicit choices:
+The agreed design favors straightforward cooperation over a scheduler framework or interrupt-driven waveform generator. Core playback behavior is agreed; the remaining measurements and implementation details are distinguished below:
 
-1. Confirm the proposed leading, repeated, trailing and mixed-mode Morse-space policy (ordinary internal word spacing is fixed at 7T).
+1. **Agreed:** Leading, repeated, trailing and mixed-mode Morse-space policy in section 4.2 (ordinary internal word spacing is 7T).
 2. Measure jitter tolerance and determine the response to significant missed deadlines. The new-input timing bounds are agreed in section 5.4.
-3. Confirm the treatment of the unreachable chess comma branch; the proposal retains invalid-character behavior.
-4. Finalize manual takeover and update completion/cancellation policy in the application controller. Explicit `^` resume uses the agreed full P pause, not a separate guard.
+3. **Agreed:** Commas in chess mode remain invalid. The unreachable legacy comma branch was removed; preserve ordinary invalid-character behavior.
+4. **Agreed:** Manual takeover and update cancellation follow OUTPUT.md: transmitter edge-triggered key entry, exclusive editor, and reset-only slave local-key mode ignoring radio traffic. Explicit `^` resume uses the full P pause and synchronizes only the message. Genuinely invalid initialized EEPROM is a persistent FAULT, not an automatic fallback.
 5. Decide whether adjacent silence phases need bounded coalescing for measured timing accuracy; prefer the simplest correct implementation.
 6. Choose final class/file names and public or internal interface details after checking compiled memory use and testability.
 
