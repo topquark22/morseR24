@@ -126,6 +126,10 @@ bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
   radio.setPALevel(power);
   radio.setChannel(channel);
 
+  // The radio link is one-way; disable hardware acknowledgments and retries.
+  radio.setAutoAck(false);
+  radio.setRetries(0, 0);
+
   if (transmitMode) {
     radio.openWritingPipe(deviceID); // Get NRF24L01 ready to transmit
     radio.stopListening();
