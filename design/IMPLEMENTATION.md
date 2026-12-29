@@ -6,7 +6,7 @@ Development branch: `v7`
 
 ## 1. Strategy and boundaries
 
-Use a hybrid of functional-requirement-driven work and module-driven extraction. First correct the straightforward functional issues directly in the existing code. Then systematically extract each logical module into its own C++ class and source/header pair, replacing all existing uses of that module's functionality. Finally complete the cross-module behavior and verify it on hardware.
+Use a hybrid of functional-requirement-driven work and module-driven extraction. First correct the straightforward functional issues directly in the existing code. Then systematically extract each logical module into its own C++ class and source/header pair, replacing all existing uses of that module's functionality. Keep the existing blocking operation during extraction in Phase 2. In Phase 3, convert the extracted modules to non-blocking operation using GPIOUtils timers and cooperative state machines. Finally, in Phase 4, complete the cross-module behavior and verify it on hardware.
 
 This is neither a wholesale rewrite nor a series of unrelated changes to the legacy architecture. The extraction order follows increasing complexity, adjusted for dependencies. At each stage there is one implementation of each responsibility; do not maintain parallel legacy and v7 implementations of the same functionality.
 
@@ -56,19 +56,21 @@ Keep each localized improvement in a separate commit. Compile and run the applic
 
 Extract the logical modules from V7.md section 4.1 in ascending order of difficulty, taking dependencies into account. Each class has its own `.h` and `.cpp` files. The class names below are working names; avoid unnecessary wrappers, inheritance hierarchies, dynamic allocation and generic event machinery.
 
+Phase 2 establishes class boundaries and single ownership while retaining the existing blocking operation. Preserve existing GPIOUtils-based debouncing and ADC conditioning, but do not introduce additional non-blocking timers, status patterns or cooperative state machines until Phase 3. Keep the existing radio protocol until Phase 4. Independent correctness changes within an extraction may proceed if explicitly agreed, without conflating them with the non-blocking conversion.
+
 ### 4.1 Extraction order
 
 | Step | Logical module / class | Scope |
 |------|------------------------|-------|
 | 2.1 | Configuration / `Configuration` | Own hardware constants, sampling of role and configuration jumpers, configuration validation and defaults. Migrate all consumers away from scattered configuration globals. FR-01. |
 | 2.2 | Message Store / `MessageStore` | Own committed text/settings, shared staging storage, timing/text validation, EEPROM bank addressing and synchronous persistence. Reuse Phase 1 corrections. FR-04, FR-05. |
-| 2.3 | Output Controller / `OutputController` | Sole owner of D5, D3, D7 and D2 output writes, PWM duty and follower/status arbitration. Use GPIOUtils for agreed ADC conditioning and non-blocking status patterns; migrate all direct output writes. FR-07, FR-08. |
+| 2.3 | Output Controller / `OutputController` | Sole owner of D5, D3, D7 and D2 output writes, PWM duty and follower/status arbitration. Preserve existing GPIOUtils ADC conditioning and blocking status indications; migrate all direct output writes. Defer non-blocking status patterns to Phase 3. FR-07, FR-08. |
 | 2.4 | Encoder / `Encoder` | Extract the pure streaming interpretation and mark/gap generation from the blocking display functions. Preserve the agreed spacing and custom encodings; test without GPIO, radio or EEPROM. FR-02 (encoding), FR-13. |
-| 2.5 | Manual Control / `ManualControl` | Own debounced key sampling, local manual state and remote manual timeout/refresh state as appropriate. Adapt current entry/exit call sites; finish radio-dependent behavior in Phase 3. FR-06, FR-11. |
-| 2.6 | Playback / `PlaybackEngine` | Consume the Encoder's timed logical phases without blocking; own cursor and phase timers, cancellation, restart and the configured repetition pause. Use GPIOUtils; replace old display/beep/delay playback paths. Test standalone first. FR-02. |
-| 2.7 | Serial Console / `SerialConsole` | Extract line collection, grammar, checked setting commands, exclusive editor and bounded diagnostic handling. Use MessageStore and mode/controller interfaces; do not directly manipulate output or radio GPIO. FR-03, serial aspects of FR-10. |
-| 2.8 | Radio Transport / `RadioTransport` | Own the RF24 object, packet codec/IO and message assembly/transport deadlines; migrate the role-specific radio functions. Introduce cooperative transport and finish the agreed new protocol and remote manual integration in Phase 3. FR-09, radio aspects of FR-10. |
-| 2.9 | Application / Mode Controller / `Application` | Consolidate the residual role-specific orchestration, mode transitions, priority, fault ownership and normal loop service. Eliminate the redundant master/slave source split once its responsibilities have been transferred. FR-01, FR-06, FR-10 and coordination of the other requirements. |
+| 2.5 | Manual Control / `ManualControl` | Own existing debounced key sampling and local manual state. Adapt current entry/exit call sites, retaining blocking behavior; defer cooperative key service to Phase 3 and remote manual timeout/refresh integration to Phase 4. FR-06, FR-11. |
+| 2.6 | Playback / `PlaybackEngine` | Consume the Encoder's timed logical phases using the existing blocking timing; own playback cursor, cancellation, restart and the configured repetition pause. Replace old display/beep/delay playback paths with the class's blocking implementation; defer phase timers and non-blocking playback to Phase 3. Test standalone first. FR-02. |
+| 2.7 | Serial Console / `SerialConsole` | Extract line collection, grammar, checked setting commands, exclusive editor and bounded diagnostic handling, retaining blocking servicing. Use MessageStore and mode/controller interfaces; do not directly manipulate output or radio GPIO. Defer non-blocking servicing to Phase 3. FR-03, serial aspects of FR-10. |
+| 2.8 | Radio Transport / `RadioTransport` | Own the RF24 object, existing packet codec/IO and message assembly/transport deadlines; migrate the role-specific radio functions with their existing blocking operation. Defer cooperative transport to Phase 3 and the agreed new protocol and remote manual integration to Phase 4. FR-09, radio aspects of FR-10. |
+| 2.9 | Application / Mode Controller / `Application` | Consolidate the residual role-specific orchestration, existing mode transitions, priority, fault ownership and normal loop service, retaining blocking operation. Eliminate the redundant master/slave source split once its responsibilities have been transferred. Defer cooperative scheduling to Phase 3 and cross-module behavior changes to Phase 4. FR-01, FR-06, FR-10 and coordination of the other requirements. |
 
 Use static or otherwise bounded storage suitable for the ATmega328P. Class extraction does not mean allocating a second full message buffer, introducing queues of future waveform phases, or assigning every small helper to a new class. Respect the memory budget in V7.md.
 
@@ -76,16 +78,35 @@ Use static or otherwise bounded storage suitable for the ATmega328P. Class extra
 
 1. Identify the complete legacy responsibility, state and all of its uses (including auxiliary interfaces, if applicable).
 2. Define a small class interface consistent with the agreed design and dependencies. Use two-space indentation and same-line opening braces for new C++ code.
-3. Add the class in a dedicated header and implementation file, moving the existing functionality and state to its new owner. Incorporate the agreed v7 behavior and GPIOUtils-based non-blocking operation for that module where appropriate.
+3. Add the class in a dedicated header and implementation file, moving the existing functionality and state to its new owner. Retain existing blocking operation, except for existing non-blocking functionality; defer new GPIOUtils-based non-blocking operation to Phase 3.
 4. Convert every existing caller to the new class; remove superseded functions, globals and direct accesses. In particular no legacy path should continue to write a pin belonging to OutputController or mutate storage belonging to MessageStore.
 5. Compile and run the relevant deterministic and available target tests. Check flash and static SRAM, and document remaining hardware checks.
-6. Commit the completed extraction separately. Do not mix unrelated refactoring, behavioral changes or formatting cleanup into its commit; substantial new behavior can use a separate commit within the module's stage.
+6. Commit the completed extraction separately. Do not mix unrelated refactoring, behavioral changes or formatting cleanup into its commit; substantial new behavior belongs in the appropriate later phase.
 
 The existing role-oriented files remain only as transitional callers and orchestration. Keep the code compilable between completed extractions. Incomplete v7 functionality may remain explicitly pending; do not claim every v6 behavior is already verified or ship a partially implemented v7 release. A temporary adapter may be used to call a new class from the old orchestration, but it must delegate to that class rather than retain another implementation of the functionality.
 
 As each extraction completes, the role-oriented files should shrink. Ultimately there is one application with a selected runtime role, a small Arduino `setup()`/`loop()` skeleton and the logical classes.
 
-## 5. Phase 3 — Integration and verification
+## 5. Phase 3 — Non-blocking operation
+
+With the class extractions complete and regression-tested, convert the existing blocking operation into cooperative, non-blocking service. Use the agreed GPIOUtils timing primitives where appropriate; retain existing debouncing and ADC conditioning. Each component should retain ownership of its own state and timing, with Application coordinating service calls. Do not introduce a general-purpose scheduler, dynamic allocation, or queues of future waveform phases.
+
+Retain the existing radio packet format and valid user-facing behavior during this phase. Keep rare EEPROM writes synchronous and changed-byte-only. Treat any unavoidable bounded library or hardware calls separately from application-level blocking waits.
+
+### 5.1 Conversion order
+
+| Step | Component | Scope |
+|------|-----------|-------|
+| 3.1 | OutputController | Replace blocking status flashes with non-blocking status patterns and arbitration. Preserve existing output, PWM and follower mapping; verify fault precedence and rollover. |
+| 3.2 | ManualControl | Convert blocking local keying and polling to cooperative debounced key service. Keep existing role behavior; integrate new remote timeout/refresh policy in Phase 4. |
+| 3.3 | PlaybackEngine | Schedule individual Encoder marks and gaps and the repetition pause with non-blocking phase timing. Support cancellation and restart without blocking other services. Preserve waveform timing and whitespace rules. |
+| 3.4 | SerialConsole | Convert line collection, commands, editor service and diagnostic handling to bounded cooperative service. Preserve the agreed serial grammar and editor semantics. |
+| 3.5 | RadioTransport | Replace blocking packet reception, transmission waits and inter-packet delays with cooperative service and deadlines using the existing packet format. Retain incomplete-reception rollback and one-way operation. |
+| 3.6 | Application | Coordinate the non-blocking services and ensure no application-level blocking remains in normal playback or radio/control service. Verify responsiveness, timing rollover and cancellation with concurrent ordinary activities. |
+
+Convert and test one component at a time, keeping the sketch compilable between steps. Recheck the prior waveform, serial, radio and EEPROM regression cases as applicable; measure flash, SRAM, timing and service latency on the target hardware. Existing blocking paths in components not yet converted remain transitional until their own step. Do not introduce the new radio protocol or expand mode-transition behavior merely to complete the non-blocking conversion.
+
+## 6. Phase 4 — Integration and verification
 
 Complete behavior that depends on multiple extracted classes. Implement and verify the exact agreed v7 one-way radio protocol: 32-byte static packets with a two-byte header, 29 text bytes per DATA fragment, BEGIN/END and whole-message CRC, no session/sequence history or acknowledgments. Integrate the one-minute remote manual-control timeout and the agreed manual refresh behavior, including the distinction between explicit commands and refreshes. The slave never transmits.
 
@@ -102,10 +123,11 @@ Verify all functional requirements, including FR-12 (auxiliary controller and ex
 
 Tune proposed timing values only as needed based on measured hardware behavior. Separate implementation from verification: a requirement is not fully verified because its code compiles or host tests pass. Record the remaining physical tests explicitly.
 
-## 6. Commit and release discipline
+## 7. Commit and release discipline
 
 - Keep all work on `v7`; preserve `main` until v7 is tested and the user approves integration.
-- Make standalone low-hanging fixes and each module extraction independently reviewable. Prefer a separate commit per independently testable change.
+- Make standalone low-hanging fixes, each module extraction and each non-blocking conversion independently reviewable. Prefer a separate commit per independently testable change.
+- Before starting each component or implementation step, identify the next component and its proposed scope, and obtain user approval before making changes.
 - Record the requirement IDs, relevant tests/results and any outstanding hardware verification for each stage.
 - Keep the agreed hardware, serial and EEPROM constraints throughout; do not silently expand the scope or change the public interface.
 - Update README and other user-facing documentation to match verified v7 behavior before release. Do not merge, bump versions or create release tags without separate authorization.
