@@ -21,11 +21,12 @@ bool SerialConsole::available() {
   return true;
 }
 
-// Blocking collection of one complete line. Discard malformed or overlong
-// input through its delimiter, retaining the prefix for classification.
-bool SerialConsole::readLine() {
+// Blocking collection of one complete line. Keep at most 63 data bytes,
+// discard any suffix through its delimiter, and distinguish truncation
+// from invalid data.
+SerialConsole::LineResult SerialConsole::readLine() {
   lineLength_ = 0;
-  bool valid = true;
+  LineResult result = LineResult::COMPLETE;
   while (true) {
     while (!available()) {
     }
@@ -34,20 +35,20 @@ bool SerialConsole::readLine() {
       skipLF_ = ('\r' == c);
       break;
     }
-    if (!valid) {
+    if (c == 0) {
+      result = LineResult::INVALID;
+    }
+    if (result == LineResult::INVALID) {
       continue;
     }
     if (lineLength_ == LINE_SIZE - 1) {
-      valid = false;
+      result = LineResult::TRUNCATED;
     } else {
       line_[lineLength_++] = c;
-      if (c == 0) {
-        valid = false;
-      }
     }
   }
   line_[lineLength_] = 0;
-  return valid;
+  return result;
 }
 
 void SerialConsole::showSettings() {
@@ -165,9 +166,9 @@ void SerialConsole::processStarCommand() {
 }
 
 bool SerialConsole::processInput() {
-  bool lineRead = readLine();
+  LineResult result = readLine();
 
-  if (lineRead && lineLength_ == 0) {
+  if (result == LineResult::COMPLETE && lineLength_ == 0) {
     outputController.setOutput(false);
     Serial.println(F("-- Message cleared"));
     messageStore.clearMessage();
@@ -176,11 +177,11 @@ bool SerialConsole::processInput() {
   }
 
   if ('^' != line_[0] && '>' != line_[0] && '*' != line_[0]) {
-    editMessage(lineRead);
+    editMessage(result);
     return true;
   }
 
-  if (!lineRead) {
+  if (result != LineResult::COMPLETE) {
     Serial.println(F("-- Invalid command line"));
     return false;
   }
@@ -195,7 +196,7 @@ bool SerialConsole::processInput() {
   return false;
 }
 
-void SerialConsole::editMessage(bool lineRead) {
+void SerialConsole::editMessage(LineResult result) {
   outputController.setOutput(false);
   Serial.println(F("-- Data received on serial monitor\n"));
 
@@ -207,21 +208,24 @@ void SerialConsole::editMessage(bool lineRead) {
   Serial.println(F(" chars per line.) Blank line commits message\n"));
 
   while (true) {
-    if (lineRead && lineLength_ == 0) {
+    if (result == LineResult::COMPLETE && lineLength_ == 0) {
       if (messageStore.stagedLength() > 0 && messageStore.commitStaged()) {
         break;
       }
       Serial.println(F("-- Enter a nonempty message"));
-    } else if (!lineRead || !messageStore.appendStaged(line_, lineLength_)) {
+    } else if (result == LineResult::INVALID || !messageStore.appendStaged(line_, lineLength_)) {
       messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
       Serial.println(F("Invalid message; entry cleared. Enter message from the beginning."));
     } else {
+      if (result == LineResult::TRUNCATED) {
+        Serial.println(F("-- entry truncated to 63 characters"));
+      }
       previewMessage();
       if (messageStore.stagedLength() == MessageStore::MAX_SERIAL_LENGTH) {
         Serial.println(F("-- Maximum message size reached; blank line commits message"));
       }
     }
-    lineRead = readLine();
+    result = readLine();
   }
   transmitMessage();
 }

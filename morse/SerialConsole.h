@@ -26,13 +26,19 @@ public:
 private:
   static constexpr uint8_t LINE_SIZE = 64;
 
-  bool readLine();
+  enum class LineResult : uint8_t {
+    COMPLETE,
+    TRUNCATED,
+    INVALID
+  };
+
+  LineResult readLine();
   uint32_t parseIntFromLine();
   void previewMessage();
   void processManualCommand();
   void processFollowerCommand();
   void processStarCommand();
-  void editMessage(bool lineRead);
+  void editMessage(LineResult result);
 
   byte line_[LINE_SIZE] = {0};
   uint8_t lineLength_ = 0;
