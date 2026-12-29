@@ -118,11 +118,17 @@ void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
 }
 
 void writeMessageToEEPROM() {
-  int i;
-  for (i = 0; i < message_len && i < MESSAGE_SIZE - 1; i++) {
+  if (message_len < 0 || message_len > MESSAGE_SIZE) {
+    Serial.println(F("Invalid message length for EEPROM save"));
+    return;
+  }
+  for (int i = 0; i < message_len; i++) {
     EEPROM.update(msgBankAddr + i, message[i]);
   }
-  EEPROM.update(msgBankAddr + i, 0);
+  // A full-area legacy message has no terminator in EEPROM.
+  if (message_len < MESSAGE_SIZE) {
+    EEPROM.update(msgBankAddr + message_len, 0);
+  }
 }
 
 void printMessage() {
@@ -136,10 +142,12 @@ void printMessage() {
 
 void readMessageFromEEPROM() {
   message_len = 0;
-  byte b = EEPROM.read(msgBankAddr);
-  while (b != 0 && message_len < MESSAGE_SIZE) {
-    message[message_len] = b;
-    b = EEPROM.read(msgBankAddr + ++message_len);
+  while (message_len < MESSAGE_SIZE) {
+    byte b = EEPROM.read(msgBankAddr + message_len);
+    if (b == 0) {
+      break;
+    }
+    message[message_len++] = b;
   }
   message[message_len] = 0;
 }
