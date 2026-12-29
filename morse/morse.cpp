@@ -27,6 +27,10 @@ extern bool followerEnabled;
 static bool logicalSignal = false;
 static bool errorIndicator = false;
 
+static bool faultActive = false;
+static bool faultBlink = false;
+static uint32_t faultLastChange;
+
 extern uint8_t msgBankId;
 extern uint16_t msgBankAddr;
 
@@ -84,10 +88,17 @@ void setErrorIndicator(bool status) {
   updateFollower();
 }
 
-void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
+bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
 
   Serial.print(F("Radio starting as device ID 0x"));
-  Serial.println((uint32_t) deviceID, HEX);
+  for (int shift = 32; shift >= 0; shift -= 8) {
+    byte octet = (deviceID >> shift) & 0xFF;
+    if (octet < 0x10) {
+      Serial.print('0');
+    }
+    Serial.print(octet, HEX);
+  }
+  Serial.println();
 
  // power 0=RF24_PA_MIN, 1=RF24_PA_LOW, 2=RF24_PA_HIGH, 3=RF24_PA_MAX
 
@@ -96,28 +107,21 @@ void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
   Serial.print(F("Channel set to "));
   Serial.println(channel);
 
-  radio.begin();
-
-  if (!radio.isChipConnected()) {
-    Serial.println(F("Radio not connected"));
-    while (1) {
-      setErrorIndicator(LOW);
-      delay(250);
-      setErrorIndicator(HIGH);
-      delay(250);
-    }
+  if (!radio.begin()) {
+    enterFault(F("Radio initialization failed; check radio connection"));
+    return false;
   }
 
-  // visual indication that radio has started:
-  // single blink for transmitter (master), double blink for receiver (slave)
-  blinkRedLED(100);
-  if (!transmitMode) {
-    delay(100);
-    blinkRedLED(100);
+  if (!radio.isChipConnected()) {
+    enterFault(F("Radio not connected"));
+    return false;
   }
 
   // Data rate: Can set to RF24_1MBPS, RF24_2MBPS, RF24_250KBPS (nRF24L01+ only)
-  radio.setDataRate(RF24_1MBPS);
+  if (!radio.setDataRate(RF24_1MBPS)) {
+    enterFault(F("Radio data rate configuration failed"));
+    return false;
+  }
   
   radio.setPALevel(power);
   radio.setChannel(channel);
@@ -129,6 +133,15 @@ void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
     radio.openReadingPipe(1, deviceID); // Get NRF24L01 ready to receive
     radio.startListening(); // Listen to see if information received
   }
+
+  // visual indication that radio has started:
+  // single blink for transmitter (master), double blink for receiver (slave)
+  blinkRedLED(100);
+  if (!transmitMode) {
+    delay(100);
+    blinkRedLED(100);
+  }
+  return true;
 }
 
 void writeMessageToEEPROM() {
@@ -196,45 +209,70 @@ static bool isValidTimingChange(uint32_t dot, uint32_t pause) {
   return isSafeDotDuration(dot) && pause <= 86400000UL && dot <= pause / 10;
 }
 
-void readSpeedFromEEPROM() {
+bool readSpeedFromEEPROM() {
   uint32_t dot = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_SPEED);
   if (!isSafeDotDuration(dot)) {
-    Serial.println(F("Invalid EEPROM dot duration"));
-    errExit();
-    return;
+    enterFault(F("Invalid EEPROM dot duration"));
+    return false;
   }
   t_dot = dot;
   t_dash = 3 * t_dot;
   t_space = 6 * t_dot;
+  return true;
 }
 
 void writePauseToEEPROM() {
   writeIntToEEPROM(msgBankAddr + OFFSET_ADDR_PAUSE, t_pause);
 }
 
-void readPauseFromEEPROM() {
+bool readPauseFromEEPROM() {
   uint32_t pause = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_PAUSE);
   if (pause == 0) {
-    Serial.println(F("Invalid EEPROM pause duration"));
-    errExit();
-    return;
+    enterFault(F("Invalid EEPROM pause duration"));
+    return false;
   }
   t_pause = pause;
+  return true;
 }
 
 void writeFollowToEEPROM() {
   writeIntToEEPROM(msgBankAddr + OFFSET_ADDR_FOLLOW, followerEnabled);
 }
 
-void readFollowFromEEPROM() {
-  followerEnabled = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_FOLLOW);
+bool readFollowFromEEPROM() {
+  uint32_t follow = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_FOLLOW);
+  if (follow > 1) {
+    enterFault(F("Invalid EEPROM follower setting"));
+    return false;
+  }
+  followerEnabled = follow;
   updateFollower();
+  return true;
 }
 
-void errExit() {
-  setErrorIndicator(HIGH);
-  delay(100); // allow time to flush serial buffer
-  exit(1);
+void enterFault(const __FlashStringHelper* cause, bool blink) {
+  if (faultActive) {
+    return;
+  }
+  faultActive = true;
+  faultBlink = blink;
+  enableDisplay(false);
+  setOutput(false);
+  setErrorIndicator(true);
+  faultLastChange = millis();
+  Serial.print(F("FAULT: "));
+  Serial.println(cause);
+}
+
+bool serviceFault() {
+  if (faultActive && faultBlink) {
+    uint32_t now = millis();
+    if (now - faultLastChange >= 250) {
+      setErrorIndicator(!errorIndicator);
+      faultLastChange = now;
+    }
+  }
+  return faultActive;
 }
 
 #ifdef _MORSER24_USE_PWM
@@ -250,6 +288,9 @@ int getPWM() {
 #endif
 
 void setOutput(bool value) {
+  if (faultActive) {
+    value = false;
+  }
   logicalSignal = value;
   if (value) {
     digitalWrite(PIN_OUT_, LOW);

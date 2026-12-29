@@ -51,8 +51,8 @@ void setup() {
   transmitMode = digitalRead(PIN_XRMODE);
 
   if (!radioEnabled && !transmitMode) {
-    Serial.println(F("Unsupported configuration: slave mode with radio disabled"));
-    errExit();
+    enterFault(F("Unsupported configuration: slave mode with radio disabled"), false);
+    return;
   }
 
   msgBankId =  2 * !digitalRead(PIN_ID2) + !digitalRead(PIN_ID1);
@@ -63,17 +63,17 @@ void setup() {
   rf24_pa_dbm_e power = RF24_PA_MIN;
   if (radioEnabled) {
     if (CHANNEL_BASE < 0 || CHANNEL_BASE > 125) {
-      Serial.println(F("Invalid radio channel base"));
-      errExit();
+      enterFault(F("Invalid radio channel base"), false);
+      return;
     }
     channel = (int) CHANNEL_BASE + 10 * digitalRead(PIN_CH10) + 20 * digitalRead(PIN_CH20);
     if (channel > 125) {
-      Serial.println(F("Invalid radio channel"));
-      errExit();
+      enterFault(F("Invalid radio channel"), false);
+      return;
     }
     if (DEVICE_ID_BASE > 0xFFFFFFFFFFULL - msgBankId) {
-      Serial.println(F("Invalid radio device ID"));
-      errExit();
+      enterFault(F("Invalid radio device ID"), false);
+      return;
     }
     deviceID = DEVICE_ID_BASE + msgBankId;
     power = (rf24_pa_dbm_e) (2 * digitalRead(PIN_PWR2) + digitalRead(PIN_PWR1));
@@ -93,13 +93,15 @@ void setup() {
   Serial.print(F("Message bank #"));
   Serial.println(msgBankId);
 
-  readSpeedFromEEPROM();
-  readPauseFromEEPROM();
-  readFollowFromEEPROM();
+  if (!readSpeedFromEEPROM() || !readPauseFromEEPROM() || !readFollowFromEEPROM()) {
+    return;
+  }
   readMessageFromEEPROM();
 
   if (radioEnabled) {
-    setupRadio(deviceID, power, channel);
+    if (!setupRadio(deviceID, power, channel)) {
+      return;
+    }
   } else {
     Serial.println(F("Radio disabled"));
   }
@@ -118,6 +120,9 @@ void setup() {
 }
 
 void loop() {
+  if (serviceFault()) {
+    return;
+  }
   if (transmitMode) {
     loop_XMIT();
   } else {

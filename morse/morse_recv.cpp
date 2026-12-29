@@ -25,16 +25,20 @@ extern byte commBuffer[];
 /*
  * Append commBuffer bytes to message buffer
  * 
- * @return number of bytes appended
+ * @return number of bytes appended, or -1 for an invalid packet
  */
 int decodeCommBuffer() {
   if (commBuffer[0] != TOKEN_MESSAGE) {
     Serial.print(F("Expected message packet; got packet of type: "));
     Serial.println(commBuffer[0]);
-    errExit();
+    return -1;
   }
   int i;
-  for (i = 0; i < CHUNK_SIZE && commBuffer[i + 1] > 0 && message_len < MESSAGE_SIZE - 1; i++) {
+  for (i = 0; i < CHUNK_SIZE && commBuffer[i + 1] > 0; i++) {
+    if (message_len >= MESSAGE_SIZE || (message_len == 0 && commBuffer[i + 1] == NOT_SET)) {
+      Serial.println(F("Invalid received message representation"));
+      return -1;
+    }
     message[message_len++] = commBuffer[i + 1];
   }
   message[message_len] = 0;
@@ -43,7 +47,15 @@ int decodeCommBuffer() {
 
 int messageRecvTimeout;
 
+static void abortMessageReceive() {
+  // No EEPROM write has occurred; restore the last committed message and stay paused.
+  readMessageFromEEPROM();
+  setErrorIndicator(true);
+}
+
 void receiveMessage() {
+  setOutput(false);
+  enableDisplay(false);
   Serial.println(F("-- Receiving message"));
   // first block already in buffer
   clearMessage();
@@ -57,13 +69,18 @@ void receiveMessage() {
     }
     if (messageRecvTimeout >= MAX_RECV_TIME) {
       Serial.println(F("Partial message timeout error"));
-      blinkRedLED(1000);
+      abortMessageReceive();
       return;
     }
     radio.read(commBuffer, COMM_BUFFER_SIZE);
     bytesAppended = decodeCommBuffer();
   }
+  if (bytesAppended < 0) {
+    abortMessageReceive();
+    return;
+  }
   writeMessageToEEPROM();
+  enableDisplay(true);
 }
 
 void loop_RECV() {
@@ -72,25 +89,40 @@ void loop_RECV() {
     radio.read(commBuffer, COMM_BUFFER_SIZE); // Read data from the nRF24L01
     switch (commBuffer[0]) {
       case TOKEN_MESSAGE: {
-        enableDisplay(true);
         receiveMessage();
         break;
       }
       case TOKEN_MANUAL: { // special case manual transmission
+        uint32_t value = decodeInteger();
+        if (value > 1) {
+          Serial.println(F("Invalid manual packet value"));
+          setErrorIndicator(true);
+          break;
+        }
         enableDisplay(false);
-        setOutput(commBuffer[4]);
+        setOutput(value);
         break;
       }
       case TOKEN_SPEED: { // speed was transmitted
-        setSpeed(decodeInteger());
+        if (!setSpeed(decodeInteger())) {
+          setErrorIndicator(true);
+        }
         break;
       }
       case TOKEN_PAUSE: { // pause was transmitted
-        setPause(decodeInteger());
+        if (!setPause(decodeInteger())) {
+          setErrorIndicator(true);
+        }
         break;
       }
       case TOKEN_FOLLOWER: { // follower control command received
-        setFollow(decodeInteger());
+        uint32_t value = decodeInteger();
+        if (value > 1) {
+          Serial.println(F("Invalid follower packet value"));
+          setErrorIndicator(true);
+          break;
+        }
+        setFollow(value);
         break;
       }
       default: { // invalid token in commBuffer[0]

@@ -78,6 +78,14 @@ void previewMessage() {
   Serial.println(F("<\n"));
 }
 
+static bool writeRadioPacket() {
+  if (!radio.write(commBuffer, COMM_BUFFER_SIZE)) {
+    Serial.println(F("Radio TX failed"));
+    return false;
+  }
+  return true;
+}
+
 void transmitInteger(int tokenType, uint32_t value) {
   if (!radioEnabled) {
     return;
@@ -87,7 +95,7 @@ void transmitInteger(int tokenType, uint32_t value) {
   commBuffer[2] = (value >> 16) & 0xFF;
   commBuffer[3] = (value >> 8) & 0xFF;
   commBuffer[4] = value & 0xFF;
-  radio.write(commBuffer, COMM_BUFFER_SIZE);
+  writeRadioPacket();
 }
 
 void transmitMessage() {
@@ -102,14 +110,16 @@ void transmitMessage() {
     int dest = (j % CHUNK_SIZE) + 1;
     commBuffer[dest] = b;
     if (0 == b || dest == CHUNK_SIZE) {
-      radio.write(commBuffer, COMM_BUFFER_SIZE);
+      if (!writeRadioPacket()) {
+        return;
+      }
       clearCommBuffer(TOKEN_MESSAGE);
       delay(100); // allow time for receiver to process packet before sending the next
     }
   }
   // write empty chunk to signal end of transmission
   clearCommBuffer(TOKEN_MESSAGE);
-  radio.write(commBuffer, COMM_BUFFER_SIZE);
+  writeRadioPacket();
 }
 
 void printLine() {

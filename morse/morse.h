@@ -131,7 +131,7 @@ void clearMessage();
 
 void prepareDevice();
 
-void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel);
+bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel);
 
 void printMessage();
 
@@ -145,15 +145,15 @@ uint32_t readIntFromEEPROM(uint16_t addr);
 
 void writeSpeedToEEPROM();
 
-void readSpeedFromEEPROM();
+bool readSpeedFromEEPROM();
 
 void writePauseToEEPROM();
 
-void readPauseFromEEPROM();
+bool readPauseFromEEPROM();
 
 void writeFollowToEEPROM();
 
-void readFollowFromEEPROM();
+bool readFollowFromEEPROM();
 
 #ifdef _MORSER24_USE_PWM
 void initPWM();
@@ -162,7 +162,9 @@ int getPWM();
 
 void setOutput(bool value);
 
-void errExit();
+void enterFault(const __FlashStringHelper* cause, bool blink = true);
+
+bool serviceFault();
 
 void enableDisplay(bool enabled);
 
@@ -186,7 +188,7 @@ void setFollow(bool follow);
 
 /*
  * Append commBuffer bytes to message buffer
- * @return number of bytes appended
+ * @return number of bytes appended, or -1 for an invalid packet
  */
 int decodeCommBuffer();
 
