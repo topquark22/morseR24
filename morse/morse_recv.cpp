@@ -13,11 +13,6 @@ const int MAX_RECV_TIME = 1000;
 
 extern RF24 radio;
 
-extern bool followerEnabled;
-
-extern byte message[];
-extern int message_len;
-
 extern byte commBuffer[];
 
 /*
@@ -33,21 +28,19 @@ int decodeCommBuffer() {
   }
   int i;
   for (i = 0; i < CHUNK_SIZE && commBuffer[i + 1] > 0; i++) {
-    if (message_len >= MESSAGE_SIZE || (message_len == 0 && commBuffer[i + 1] == NOT_SET)) {
-      Serial.println(F("Invalid received message representation"));
-      return -1;
-    }
-    message[message_len++] = commBuffer[i + 1];
   }
-  message[message_len] = 0;
+  if (!messageStore.appendStaged(commBuffer + 1, i)) {
+    Serial.println(F("Invalid received message representation"));
+    return -1;
+  }
   return i;
 }
 
 int messageRecvTimeout;
 
 static void abortMessageReceive() {
-  // No EEPROM write has occurred; restore the last committed message and stay paused.
-  readMessageFromEEPROM();
+  // The committed message is unchanged; discard staging and stay paused.
+  messageStore.discardStaged();
   setErrorIndicator(true);
 }
 
@@ -56,7 +49,7 @@ void receiveMessage() {
   enableDisplay(false);
   Serial.println(F("-- Receiving message"));
   // first block already in buffer
-  clearMessage();
+  messageStore.beginStaging(MessageStore::Stage::RADIO);
   int bytesAppended = decodeCommBuffer();
   while (bytesAppended > 0) {
     messageRecvTimeout = 0;
@@ -73,11 +66,10 @@ void receiveMessage() {
     radio.read(commBuffer, COMM_BUFFER_SIZE);
     bytesAppended = decodeCommBuffer();
   }
-  if (bytesAppended < 0) {
+  if (bytesAppended < 0 || !messageStore.commitStaged()) {
     abortMessageReceive();
     return;
   }
-  writeMessageToEEPROM();
   enableDisplay(true);
 }
 
@@ -115,12 +107,11 @@ void loop_RECV() {
       }
       case TOKEN_FOLLOWER: { // follower control command received
         uint32_t value = decodeInteger();
-        if (value > 1) {
+        if (!setFollow(value)) {
           Serial.println(F("Invalid follower packet value"));
           setErrorIndicator(true);
           break;
         }
-        setFollow(value);
         break;
       }
       default: { // invalid token in commBuffer[0]

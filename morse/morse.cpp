@@ -6,19 +6,11 @@
  @author topquark22
 */
 
-#include <EEPROM.h>
 #include "morse.h"
 
 #ifdef _MORSER24_USE_PWM
 #include <GPIOUtils.h>
 #endif
-
-uint32_t t_dot;
-uint32_t t_dash;
-uint32_t t_space;
-uint32_t t_pause;
-
-extern bool followerEnabled;
 
 static bool logicalSignal = false;
 static bool errorIndicator = false;
@@ -27,45 +19,28 @@ static bool faultActive = false;
 static bool faultBlink = false;
 static uint32_t faultLastChange;
 
-byte message[MESSAGE_SIZE + 1];
-int message_len;
-
 byte commBuffer[COMM_BUFFER_SIZE];
 
 TEXT_INTERPRETATION interpretTextAs;
 
 RF24 radio(Configuration::PIN_CE, Configuration::PIN_CSN, Configuration::SPI_SPEED);
 
-void clearMessage() {
-  message[0] = 0;
-  message_len = 0;
-}
-
 void showSettings() {
   Serial.print(F("Dot duration: "));
-  Serial.print(t_dot);
+  Serial.print(messageStore.dotDuration());
   Serial.println(F(" ms"));
   Serial.print(F("Pause duration: "));
-  Serial.print(t_pause);
+  Serial.print(messageStore.pauseDuration());
   Serial.println(F(" ms"));
   Serial.println();
 }
 
-void prepareDevice() {
-  if (NOT_SET == EEPROM.read(configuration.msgBankAddr())) {
-    Serial.print(F("Initializing unused message bank "));
-    Serial.println(configuration.msgBankId());
-    // Validate the default speed against the default pause, not uninitialized RAM.
-    t_pause = Configuration::DEFAULT_PAUSE_MS;
-    setSpeed(Configuration::DEFAULT_DOT_MS);
-    setPause(Configuration::DEFAULT_PAUSE_MS);
-    setFollow(Configuration::DEFAULT_FOLLOWER);
-    EEPROM.update(configuration.msgBankAddr(), 0);
-  }
+static void updateFollower(bool enabled) {
+  digitalWrite(Configuration::PIN_OUT2, errorIndicator || (logicalSignal && enabled));
 }
 
 static void updateFollower() {
-  digitalWrite(Configuration::PIN_OUT2, errorIndicator || (logicalSignal && followerEnabled));
+  updateFollower(messageStore.followerEnabled());
 }
 
 void blinkRedLED(unsigned long ms) {
@@ -141,112 +116,6 @@ bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
   return true;
 }
 
-void writeMessageToEEPROM() {
-  if (message_len < 0 || message_len > MESSAGE_SIZE) {
-    Serial.println(F("Invalid message length for EEPROM save"));
-    return;
-  }
-  for (int i = 0; i < message_len; i++) {
-    EEPROM.update(configuration.msgBankAddr() + i, message[i]);
-  }
-  // A full-area legacy message has no terminator in EEPROM.
-  if (message_len < MESSAGE_SIZE) {
-    EEPROM.update(configuration.msgBankAddr() + message_len, 0);
-  }
-}
-
-void printMessage() {
-  for (int i = 0; i < message_len; i++) {
-    Serial.print((char)message[i]);
-    if ((i + 1) % (CONSOLE_WIDTH - 1) == 0) {
-      Serial.println();
-    }
-  }
-}
-
-void readMessageFromEEPROM() {
-  message_len = 0;
-  while (message_len < MESSAGE_SIZE) {
-    byte b = EEPROM.read(configuration.msgBankAddr() + message_len);
-    if (b == 0) {
-      break;
-    }
-    message[message_len++] = b;
-  }
-  message[message_len] = 0;
-}
-
-void writeIntToEEPROM(uint16_t addr, uint32_t value) {
-  EEPROM.update(addr, value & 0xFF);
-  value >>= 8;
-  EEPROM.update(addr + 1, value & 0xFF);
-  value >>= 8;
-  EEPROM.update(addr + 2, value & 0xFF);
-  value >>= 8;
-  EEPROM.update(addr + 3, value & 0xFF);
-}
-
-uint32_t readIntFromEEPROM(uint16_t addr) {
-  uint32_t value = EEPROM.read(addr + 3);
-  value = (value << 8) | EEPROM.read(addr + 2);
-  value = (value << 8) | EEPROM.read(addr + 1);
-  value = (value << 8) | EEPROM.read(addr);
-  return value;
-}
-void writeSpeedToEEPROM() {
-  writeIntToEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_SPEED, t_dot);
-}
-
-// The longest individual playback phase is 12 dot durations.
-static bool isSafeDotDuration(uint32_t dot) {
-  return dot > 0 && dot <= UINT32_MAX / 12;
-}
-
-static bool isValidTimingChange(uint32_t dot, uint32_t pause) {
-  return isSafeDotDuration(dot) && pause <= 86400000UL && dot <= pause / 10;
-}
-
-bool readSpeedFromEEPROM() {
-  uint32_t dot = readIntFromEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_SPEED);
-  if (!isSafeDotDuration(dot)) {
-    enterFault(F("Invalid EEPROM dot duration"));
-    return false;
-  }
-  t_dot = dot;
-  t_dash = 3 * t_dot;
-  t_space = 6 * t_dot;
-  return true;
-}
-
-void writePauseToEEPROM() {
-  writeIntToEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_PAUSE, t_pause);
-}
-
-bool readPauseFromEEPROM() {
-  uint32_t pause = readIntFromEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_PAUSE);
-  if (pause == 0) {
-    enterFault(F("Invalid EEPROM pause duration"));
-    return false;
-  }
-  t_pause = pause;
-  return true;
-}
-
-void writeFollowToEEPROM() {
-  writeIntToEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_FOLLOW, followerEnabled);
-}
-
-bool readFollowFromEEPROM() {
-  uint32_t follow = readIntFromEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_FOLLOW);
-  if (follow > 1) {
-    enterFault(F("Invalid EEPROM follower setting"));
-    return false;
-  }
-  followerEnabled = follow;
-  updateFollower();
-  return true;
-}
-
 void enterFault(const __FlashStringHelper* cause, bool blink) {
   if (faultActive) {
     return;
@@ -311,15 +180,15 @@ void beep(uint32_t beep_ms) {
   setOutput(1);
   delay(beep_ms);
   setOutput(0);
-  delay(t_dot);
+  delay(messageStore.dotDuration());
 }
 
 void dot() {
-  beep(t_dot);
+  beep(messageStore.dotDuration());
 }
 
 void dash() {
-  beep(t_dash);
+  beep(messageStore.dashDuration());
 }
 
 static bool isValidUnary(char c) {
@@ -344,14 +213,14 @@ static bool isValidChess(char c) {
 
 void indicateInvalidChar() {
   Serial.print(F("*"));
-  blinkRedLED(t_dot);
-  delay(2 * t_dot);
+  blinkRedLED(messageStore.dotDuration());
+  delay(2 * messageStore.dotDuration());
 }
 
 void displayMorse(char c, bool& wordGapEligible) {
   if (' ' == c) {
     // Extend a preceding Morse character's 3T gap to 7T only once.
-    delay((wordGapEligible ? 4 : 7) * t_dot);
+    delay((wordGapEligible ? 4 : 7) * messageStore.dotDuration());
     wordGapEligible = false;
     return;
   }
@@ -486,7 +355,7 @@ void displayMorse(char c, bool& wordGapEligible) {
         break;
     }
   }
-  delay(2 * t_dot); // inter-character break is 3 including 1 from last dot/dash
+  delay(2 * messageStore.dotDuration()); // inter-character break is 3 including 1 from last dot/dash
 }
 
 int ascToHex(char c) {
@@ -508,7 +377,7 @@ void displayHex(char c) {
     indicateInvalidChar();
   } else {
     if (' ' == c) {
-      delay(t_space);
+      delay(messageStore.spaceDuration());
       return;
     }
     int n = ascToHex(c);
@@ -520,7 +389,7 @@ void displayHex(char c) {
       n & (1 << i) ? dash() : dot();
     }
   }
-  delay(t_space);
+  delay(messageStore.spaceDuration());
 }
 
 /**
@@ -534,7 +403,7 @@ void displayUnary(char c) {
     indicateInvalidChar();
   } else {
     if (' ' == c) {
-      delay(t_space);
+      delay(messageStore.spaceDuration());
       return;
     }
     int n = ascToHex(c);
@@ -551,7 +420,7 @@ void displayUnary(char c) {
       }
     }
   }
-  delay(2 * t_dot);
+  delay(2 * messageStore.dotDuration());
 }
 
 /**
@@ -562,7 +431,7 @@ void displayChess(char c) {
     indicateInvalidChar();
   } else {
     if (' ' == c) {
-      delay(2 * t_space);
+      delay(2 * messageStore.spaceDuration());
       return;
     }
     char C = toUpperCase(c);
@@ -570,10 +439,10 @@ void displayChess(char c) {
     uint32_t dly;
     if ('A' <= C && C <= 'H') {
       n = C - 'A' + 1;
-      dly = 3 * t_dot;
+      dly = 3 * messageStore.dotDuration();
     } else if ('1' <= C && C <= '8') {
       n = C - '0';
-      dly = t_space;
+      dly = messageStore.spaceDuration();
     } else {
       Serial.print(F("Invalid digit ")); Serial.print(c);
       return;
@@ -592,7 +461,7 @@ void enableDisplay(bool enable) {
 }
 
 void displayMessage() {
-  if (!displayEnabled || 0 == message_len) {
+  if (!displayEnabled || 0 == messageStore.messageLength()) {
     return;
   }
   if (logicalSignal) {
@@ -601,8 +470,9 @@ void displayMessage() {
   interpretTextAs = MORSE;
   bool wordGapEligible = false;
   int i;
+  const byte* message = messageStore.message();
   char c = message[0];
-  for (i = 0; c != 0 && i < message_len; c = message[++i]) {
+  for (i = 0; c != 0 && i < messageStore.messageLength(); c = message[++i]) {
 
     if (buttonPressed()) {
         Serial.println(F("-- Entering test mode"));
@@ -657,42 +527,39 @@ void displayMessage() {
     }
   }
   Serial.println();
-  delay(t_pause);
+  delay(messageStore.pauseDuration());
 };
 
 /*
    Sets the duration of 1 dot in ms
 */
 bool setSpeed(uint32_t t_dot_ms) {
-  if (!isValidTimingChange(t_dot_ms, t_pause)) {
+  if (!messageStore.setSpeed(t_dot_ms)) {
     Serial.println(F("Invalid speed"));
     return false;
   }
-  t_dot = t_dot_ms;
-  t_dash = 3 * t_dot;
-  t_space = 6 * t_dot;
-  writeSpeedToEEPROM();
   Serial.print(F("-- speed set to "));
-  Serial.println(t_dot);
+  Serial.println(messageStore.dotDuration());
   return true;
 }
 
 bool setPause(uint32_t t_pause_ms) {
-  if (!isValidTimingChange(t_dot, t_pause_ms)) {
+  if (!messageStore.setPause(t_pause_ms)) {
     Serial.println(F("Invalid pause"));
     return false;
   }
-  t_pause = t_pause_ms;
-  writePauseToEEPROM();
   Serial.print(F("-- pause set to "));
-  Serial.println(t_pause);
+  Serial.println(messageStore.pauseDuration());
   return true;
 }
 
-void setFollow(bool follow) {
-  followerEnabled = follow;
-  updateFollower();
-  writeFollowToEEPROM();
+bool setFollow(uint32_t follow) {
+  if (follow > 1) {
+    return false;
+  }
+  // Apply the accepted output change before the synchronous EEPROM write.
+  updateFollower(follow != 0);
+  return messageStore.setFollow(follow);
 }
 
 void testRoutine() {

@@ -8,8 +8,6 @@
 
 #include "morse.h"
 
-bool followerEnabled = Configuration::DEFAULT_FOLLOWER;
-
 void setup() {
 
   Serial.begin(Configuration::BAUD_RATE);
@@ -44,15 +42,24 @@ void setup() {
   }
 #endif
 
-  prepareDevice();
+  bool initializedBank;
+  const __FlashStringHelper* storeError = messageStore.begin(initializedBank);
+  if (initializedBank) {
+    Serial.print(F("Initializing unused message bank "));
+    Serial.println(configuration.msgBankId());
+    Serial.print(F("-- speed set to "));
+    Serial.println(Configuration::DEFAULT_DOT_MS);
+    Serial.print(F("-- pause set to "));
+    Serial.println(Configuration::DEFAULT_PAUSE_MS);
+  }
   
   Serial.print(F("Message bank #"));
   Serial.println(configuration.msgBankId());
 
-  if (!readSpeedFromEEPROM() || !readPauseFromEEPROM() || !readFollowFromEEPROM()) {
+  if (storeError != nullptr) {
+    enterFault(storeError);
     return;
   }
-  readMessageFromEEPROM();
 
   if (configuration.radioEnabled()) {
     if (!setupRadio(configuration.deviceID(), (rf24_pa_dbm_e) configuration.power(), configuration.channel())) {

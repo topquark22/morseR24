@@ -1,18 +1,7 @@
 /**
  */
 
-#include <string.h> //needed for memcpy
 #include "morse.h"
-
-extern uint32_t t_dot;
-extern uint32_t t_dash;
-extern uint32_t t_space;
-extern uint32_t t_pause;
-
-extern bool followerEnabled;
-
-extern byte message[];
-extern int message_len;
 
 extern byte commBuffer[];
 
@@ -72,7 +61,13 @@ void clearCommBuffer(int tokenType) {
 }
 
 void previewMessage() {
-  printMessage();
+  const byte* text = messageStore.stagedMessage();
+  for (int i = 0; i < messageStore.stagedLength(); i++) {
+    Serial.print((char)text[i]);
+    if ((i + 1) % (CONSOLE_WIDTH - 1) == 0) {
+      Serial.println();
+    }
+  }
   Serial.println(F("<\n"));
 }
 
@@ -103,7 +98,10 @@ void transmitMessage() {
   }
   Serial.println(F("-- Transmitting message"));
   clearCommBuffer(TOKEN_MESSAGE);
-  for (int j = 0; j <= message_len; j++) { // include terminating 0
+  const byte* message = messageStore.message();
+  const int message_len = messageStore.messageLength();
+  // An empty committed message needs only the empty termination chunk.
+  for (int j = 0; message_len > 0 && j <= message_len; j++) { // include terminating 0
     byte b = message[j];
     int dest = (j % CHUNK_SIZE) + 1;
     commBuffer[dest] = b;
@@ -166,20 +164,13 @@ bool readLine(bool topLevel) {
   return !truncated;
 }
 
-void appendLineToMessage() {
-  int numBytes = min(line_len, MESSAGE_SIZE - message_len - 1); // do not include terminal 0 from line[]
-  memcpy(message + message_len, line, numBytes);
-  message_len += numBytes;
-  message[message_len] = 0;
-}
-
 // line starts with '^'
 void processManualCommand() {
   if (0 == line[1]) {
     // "^" was entered
     Serial.println(F("-- Resuming message output"));
     setOutput(LOW); // in case of previous ^1 command
-    delay(t_space); // in case of previous ^1 command
+    delay(messageStore.spaceDuration()); // in case of previous ^1 command
     transmitMessage();
     return;
   }
@@ -213,12 +204,12 @@ void processStarCommand() {
   if ('s' == line[1]) { // speed change
     uint32_t speed = parseIntFromLine();
     if (setSpeed(speed)) {
-      transmitInteger(TOKEN_SPEED, t_dot);
+      transmitInteger(TOKEN_SPEED, messageStore.dotDuration());
     }
   } else if ('p' == line[1]) { // pause change
     uint32_t pause = parseIntFromLine();
     if (setPause(pause)) {
-      transmitInteger(TOKEN_PAUSE, t_pause);
+      transmitInteger(TOKEN_PAUSE, messageStore.pauseDuration());
     }
   } else {
     Serial.println(F("-- Invalid star command"));
@@ -235,7 +226,7 @@ void loop_XMIT() {
  
   if (!Serial.available()) {
   
-    if (!messageChanged && message_len > 0) {
+    if (!messageChanged && messageStore.messageLength() > 0) {
       displayMessage();
     }
     messageChanged = false;
@@ -247,8 +238,7 @@ void loop_XMIT() {
     if (0 == line_len) {
       setOutput(false);
       Serial.println(F("-- Message cleared"));
-      message_len = 0;
-      writeMessageToEEPROM();
+      messageStore.clearMessage();
       transmitMessage();
       return;
     }
@@ -273,27 +263,31 @@ void loop_XMIT() {
     setOutput(false);
     Serial.println(F("-- Data received on serial monitor\n"));
 
+    enableDisplay(false);
     messageChanged = true;
-    message[0] = 0;
-    message_len = 0;
+    messageStore.beginStaging(MessageStore::Stage::SERIAL);
 
     Serial.print(F("-- Append to message (max "));
     Serial.print(LINE_SIZE - 1, DEC);
     Serial.println(F(" chars per line.) Blank line commits message\n"));
 
-    appendLineToMessage();
-    previewMessage();
-    
-    readLine();
-    while (line_len > 0 && message_len < MESSAGE_SIZE - 1) {
-      appendLineToMessage(); 
-      previewMessage();
-      readLine();
+    while (true) {
+      if (line_len == 0) {
+        if (messageStore.stagedLength() > 0 && messageStore.commitStaged()) {
+          break;
+        }
+        Serial.println(F("-- Enter a nonempty message"));
+      } else if (!lineRead || !messageStore.appendStaged(line, line_len)) {
+        messageStore.beginStaging(MessageStore::Stage::SERIAL);
+        Serial.println(F("Invalid message; entry cleared. Enter message from the beginning."));
+      } else {
+        previewMessage();
+        if (messageStore.stagedLength() == MessageStore::MAX_SERIAL_LENGTH) {
+          Serial.println(F("-- Maximum message size reached; blank line commits message"));
+        }
+      }
+      lineRead = readLine();
     }
-    if (message_len == MESSAGE_SIZE - 1) {
-      Serial.println(F("-- Maximum message size reached"));
-    }
-    writeMessageToEEPROM();
     transmitMessage();
   }
 }
