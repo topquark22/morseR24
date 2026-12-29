@@ -149,6 +149,7 @@ void SerialConsole::processManualCommand() {
 void SerialConsole::processFollowerCommand() {
   if (2 == lineLength_ && ('0' == line_[1] || '1' == line_[1])) {
     byte value = line_[1] - '0';
+    Serial.println();
     Serial.print(F("-- "));
     Serial.print(value ? "Enabling" : "Disabling");
     Serial.println(F(" secondary output"));
