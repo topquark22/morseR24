@@ -30,21 +30,6 @@ const int TOKEN_FOLLOWER = 5;
 const int COMM_BUFFER_SIZE = 32;
 const int CHUNK_SIZE = COMM_BUFFER_SIZE - 1;
 
-/**
-   Text interpretation (can using special character mid-message)
-*/
-enum TEXT_INTERPRETATION {
-  MORSE, // '_' in stream
-  HEXADECIMAL,  // '$' in stream
-  UNARY, // '#' in stream
-  CHESS  // '%' in stream
-};
-
-const char SW_MORSE = '_';
-const char SW_HEXADECIMAL  = '$';
-const char SW_UNARY = '#';
-const char SW_CHESS = '%';
-
 // Width of serial console
 const int CONSOLE_WIDTH = 80;
 

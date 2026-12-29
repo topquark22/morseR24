@@ -7,10 +7,9 @@
 */
 
 #include "morse.h"
+#include "Encoder.h"
 
 byte commBuffer[COMM_BUFFER_SIZE];
-
-TEXT_INTERPRETATION interpretTextAs;
 
 RF24 radio(Configuration::PIN_CE, Configuration::PIN_CSN, Configuration::SPI_SPEED);
 
@@ -92,284 +91,6 @@ bool buttonPressed() {
   return !digitalRead(Configuration::PIN_BUTTON_);
 }
 
-void beep(uint32_t beep_ms) {
-  outputController.setOutput(1);
-  delay(beep_ms);
-  outputController.setOutput(0);
-  delay(messageStore.dotDuration());
-}
-
-void dot() {
-  beep(messageStore.dotDuration());
-}
-
-void dash() {
-  beep(messageStore.dashDuration());
-}
-
-static bool isValidUnary(char c) {
-  c = toUpperCase(c);
-  return ' ' == c || ('0' <= c && c <= '9');
-}
-
-static bool isValidHex(char c) {
-  c = toUpperCase(c);
-  return isValidUnary(c) || ('A' <= c && c <= 'F');
-}
-
-static bool isValidMorse(char c) {
-  c = toUpperCase(c);
-  return isValidUnary(c) || ('A' <= c && c <= 'Z') || '.' == c || ',' == c || '?' == c || '/' == c || '@' == c;
-}
-
-static bool isValidChess(char c) {
-  c = toLowerCase(c);
-  return ' ' == c || ('a' <= c && c <= 'h') || ('1' <= c && c <= '8');
-}
-
-void indicateInvalidChar() {
-  Serial.print(F("*"));
-  outputController.blinkRedLED(messageStore.dotDuration());
-  delay(2 * messageStore.dotDuration());
-}
-
-void displayMorse(char c, bool& wordGapEligible) {
-  if (' ' == c) {
-    // Extend a preceding Morse character's 3T gap to 7T only once.
-    delay((wordGapEligible ? 4 : 7) * messageStore.dotDuration());
-    wordGapEligible = false;
-    return;
-  }
-  wordGapEligible = isValidMorse(c);
-  if (!wordGapEligible) {
-    indicateInvalidChar();
-  } else {
-    c = toUpperCase(c);
-    switch (c) {
-      case 'A' :
-        dot(); dash();
-        break;
-      case 'B' :
-        dash(); dot(); dot(); dot();
-        break;
-      case 'C' :
-        dash(); dot(); dash(); dot();
-        break;
-      case 'D' :
-        dash(); dot(); dot();
-        break;
-      case 'E' :
-        dot();
-        break;
-      case 'F' :
-        dot(); dot(); dash(); dot();
-        break;
-      case 'G' :
-        dash(); dash(); dot();
-        break;
-      case 'H' :
-        dot(); dot(); dot(); dot();
-        break;
-      case 'I' :
-        dot(); dot();
-        break;
-      case 'J' :
-        dot(); dash(); dash(); dash();
-        break;
-      case 'K' :
-        dash(); dot(); dash();
-        break;
-      case 'L' :
-        dot(); dash(); dot(); dot();
-        break;
-      case 'M' :
-        dash(); dash();
-        break;
-      case 'N' :
-        dash(); dot();
-        break;
-      case 'O' :
-        dash(); dash(); dash();
-        break;
-      case 'P' :
-        dot(); dash(); dash(); dot();
-        break;
-      case 'Q' :
-        dash(); dash(); dot(); dash();
-        break;
-      case 'R' :
-        dot(); dash(); dot();
-        break;
-      case 'S' :
-        dot(); dot(); dot();
-        break;
-      case 'T' :
-        dash();
-        break;
-      case 'U' :
-        dot(); dot(); dash();
-        break;
-      case 'V' :
-        dot(); dot(); dot(); dash();
-        break;
-      case 'W' :
-        dot(); dash(); dash();
-        break;
-      case 'X' :
-        dash(); dot(); dot(); dash();
-        break;
-      case 'Y' :
-        dash(); dot(); dash(); dash();
-        break;
-      case 'Z' :
-        dash(); dash(); dot(); dot();
-        break;
-      case '0' :
-        dash(); dash(); dash(); dash(); dash();
-        break;
-      case '1' :
-        dot(); dash(); dash(); dash(); dash();
-        break;
-      case '2' :
-        dot(); dot(); dash(); dash(); dash();
-        break;
-      case '3' :
-        dot(); dot(); dot(); dash(); dash();
-        break;
-      case '4' :
-        dot(); dot(); dot(); dot(); dash();
-        break;
-      case '5' :
-        dot(); dot(); dot(); dot(); dot();
-        break;
-      case '6' :
-        dash(); dot(); dot(); dot(); dot();
-        break;
-      case '7' :
-        dash(); dash(); dot(); dot(); dot();
-        break;
-      case '8' :
-        dash(); dash(); dash(); dot(); dot();
-        break;
-      case '9' :
-        dash(); dash(); dash(); dash(); dot();
-        break;
-      case '.' :
-        dot(); dash(); dot(); dash(); dot(); dash();
-        break;
-      case ',' :
-        dash(); dash(); dot(); dot(); dash(); dash();
-        break;
-      case '?' :
-        dot(); dot(); dash(); dash(); dot(); dot();
-        break;
-      case '/' :
-        dash(); dot(); dot(); dash(); dot();
-        break;
-      case '@' :
-        dot(); dash(); dash(); dot(); dash(); dot();
-        break;
-    }
-  }
-  delay(2 * messageStore.dotDuration()); // inter-character break is 3 including 1 from last dot/dash
-}
-
-int ascToHex(char c) {
-  char C = toUpperCase(c);
-  int n;
-  if ('A' <= C && C <= 'F') {
-    n = C - 'A' + 0xA;
-  } else if ('0' <= c && c <= '9') {
-    n = C - '0';
-  } else {
-    Serial.print(F("Invalid nybble ")); Serial.print(c);
-    return -1;
-  }
-  return n;
-}
-
-void displayHex(char c) {
-  if (!isValidHex(c)) {
-    indicateInvalidChar();
-  } else {
-    if (' ' == c) {
-      delay(messageStore.spaceDuration());
-      return;
-    }
-    int n = ascToHex(c);
-    if (n < 0) {
-      Serial.print(F("Invalid nybble ")); Serial.print(c);
-      return;
-    }
-    for (int i = 3; i >= 0; i--) {
-      n & (1 << i) ? dash() : dot();
-    }
-  }
-  delay(messageStore.spaceDuration());
-}
-
-/**
-   Transmit a number in unary
-     - Zero represented by a single dash
-     - Number n represented by n dots
-     - Recommend keeping 0 <= n <= 9
-*/
-void displayUnary(char c) {
-  if (!isValidUnary(c)) {
-    indicateInvalidChar();
-  } else {
-    if (' ' == c) {
-      delay(messageStore.spaceDuration());
-      return;
-    }
-    int n = ascToHex(c);
-    if (n < 0) {
-      Serial.print(F("Invalid digit "));
-      Serial.print(c);
-      return;
-    }
-    if (n == 0) {
-      dash();
-    } else {
-      for (int i = 0; i < n; i++) {
-        dot();
-      }
-    }
-  }
-  delay(2 * messageStore.dotDuration());
-}
-
-/**
-   display chess coordinates 'A'-'H', '1'-'8' as unary 1-8
-*/
-void displayChess(char c) {
-  if (!isValidChess(c)) {
-    indicateInvalidChar();
-  } else {
-    if (' ' == c) {
-      delay(2 * messageStore.spaceDuration());
-      return;
-    }
-    char C = toUpperCase(c);
-    int n;
-    uint32_t dly;
-    if ('A' <= C && C <= 'H') {
-      n = C - 'A' + 1;
-      dly = 3 * messageStore.dotDuration();
-    } else if ('1' <= C && C <= '8') {
-      n = C - '0';
-      dly = messageStore.spaceDuration();
-    } else {
-      Serial.print(F("Invalid digit ")); Serial.print(c);
-      return;
-    }
-    for (int i = 0; i < n; i++) {
-      dot();
-    }
-    delay(dly);
-  }
-}
-
 bool displayEnabled = true;
 
 void enableDisplay(bool enable) {
@@ -383,12 +104,10 @@ void displayMessage() {
   if (outputController.logicalSignal()) {
     outputController.setOutput(false);
   }
-  interpretTextAs = MORSE;
-  bool wordGapEligible = false;
-  int i;
-  const byte* message = messageStore.message();
-  char c = message[0];
-  for (i = 0; c != 0 && i < messageStore.messageLength(); c = message[++i]) {
+  Encoder encoder;
+  encoder.begin(messageStore.message(), messageStore.messageLength());
+  const uint32_t dotDuration = messageStore.dotDuration();
+  while (encoder.hasNextCharacter()) {
 
     if (buttonPressed()) {
         Serial.println(F("-- Entering test mode"));
@@ -406,39 +125,34 @@ void displayMessage() {
       break;
     }
 
-    Serial.print(c);
-    if (SW_HEXADECIMAL == c) {
-      interpretTextAs = HEXADECIMAL;
-      continue;
-    } else if (SW_UNARY == c) {
-      interpretTextAs = UNARY;
-      continue;
-    } else if (SW_CHESS == c) {
-      interpretTextAs = CHESS;
-      continue;
-    } else if ('_' == c) {
-      interpretTextAs = MORSE;
+    Encoder::Event character = encoder.next();
+    Serial.print((char)character.value);
+    if (character.kind == Encoder::Kind::MODE_SWITCH) {
       continue;
     }
- 
-    if (interpretTextAs != MORSE) {
-      wordGapEligible = false;
+
+    bool invalidCharacter = character.kind == Encoder::Kind::INVALID_CHARACTER;
+    if (invalidCharacter) {
+      Serial.print(F("*"));
     }
-    switch (interpretTextAs) {
-    case MORSE:
-      displayMorse(c, wordGapEligible);
-      break;
-    case HEXADECIMAL:
-      displayHex(c);
-      break;
-    case UNARY:
-      displayUnary(c);
-      break;
-    case CHESS:
-      displayChess(c);
-      break;
+    while (!encoder.atCharacterBoundary()) {
+      Encoder::Event phase = encoder.next();
+      uint32_t duration = phase.value * dotDuration;
+      if (phase.kind == Encoder::Kind::MARK) {
+        outputController.setOutput(true);
+        delay(duration);
+        outputController.setOutput(false);
+      } else {
+        if (invalidCharacter) {
+          // The blocking diagnostic blink is the first T of the encoded silence.
+          outputController.blinkRedLED(dotDuration);
+          duration -= dotDuration;
+          invalidCharacter = false;
+        }
+        delay(duration);
+      }
     }
-    if ((i + 1) % (CONSOLE_WIDTH - 1) == 0) {
+    if (encoder.offset() % (CONSOLE_WIDTH - 1) == 0) {
       Serial.println();
     }
   }
