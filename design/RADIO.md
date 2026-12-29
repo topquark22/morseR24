@@ -92,7 +92,7 @@ The master session ID identifies a volatile period of operation, not the radio a
 | PAUSE | 0x23 | Master → slaves | Bytes 10–13: inter-message pause in milliseconds, uint32; remaining zero. |
 | FOLLOWER | 0x24 | Master → slaves | Byte 10: enabled (0/1); remaining zero. |
 
-The application validates speed and pause against the same accepted ranges as serial input, including multiplied phase durations. Booleans accept exactly 0 or 1. No raw EEPROM addresses, arbitrary remote GPIO commands or authenticated device identities are present in the protocol.
+The application validates the resulting speed/pause pair against the same accepted ranges as serial input, including multiplied phase durations: positive dot duration, and a pause of at least ten dot durations and at most 86,400,000 ms (one day). Validate each received setting against the other setting currently held by the slave before applying or saving it. Booleans accept exactly 0 or 1. No raw EEPROM addresses, arbitrary remote GPIO commands or authenticated device identities are present in the protocol.
 
 ### 3.2 Session and sequence semantics
 
@@ -284,7 +284,7 @@ Diagnostics should identify frame rejection, incomplete transfer, checksum failu
 - Lengths 0, 1, 20, 21, 22, 31, 62, 120, 231, 239, 240 and 241 (reject over-capacity); correct exact-multiple termination, last-fragment count and no extra empty packet. Test all valid ASCII text inputs/modifiers without normalization. Test exceptional full-area sync without writing beyond byte 239 of message storage.
 - Loss/duplication/out-of-order DATA, conflicting duplicates, missing BEGIN/END, wrong CRC, unsafe NUL, overlap/index out of range, conflicting metadata; check the old committed text remains intact and active reception failure leaves playback suspended. Commit only after all ordered fragments and validated END; never commit twice on a duplicate completion.
 - Local TX failure/timeout, lost complete transmission, duplicate END, reset of either peer, sequence exhaustion, deliberately repeated session tag and stale announcements. Verify no automatic retransmission or slave transmission occurs, and a deliberate new ^ operation can resend successfully.
-- Mode supersession: BEGIN during a mark or pause, abort incomplete update, newer manual SET/OFF during staging or verification, stale END after manual takeover, new text replacing pending TX; no stale restart or ON after OFF. Verify speed/pause interrupt and restart, follower update does not implicitly resume; invalid settings do not change RAM/EEPROM.
+- Mode supersession: BEGIN during a mark or pause, abort incomplete update, newer manual SET/OFF during staging or verification, stale END after manual takeover, new text replacing pending TX; no stale restart or ON after OFF. Verify speed/pause interrupt and restart, follower update does not implicitly resume; test the 10:1 and one-day boundaries using the receiver's current settings, including a previously missed setting command. Invalid settings do not change RAM/EEPROM.
 - Manual refresh and loss: immediate SET, missed ON/OFF, duplicates, out-of-order refreshes, unrelated packets, lease expiry, OFF recovery and explicit newer ON, no automatic ON after expiry/reboot; test local arbitration and command while receiving. Simulate synchronous save with stopped playback.
 - Deterministic clock tests for pacing, bounded service, TX deadline, receive timeout and lease across millis() wrap. Inject delayed service, no catch-up burst or automatic retransmission. Verify buffers and queue bounds.
 
