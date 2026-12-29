@@ -91,16 +91,24 @@ Connect a red LED from pin D2 via a current-limiting resistor to ground. This is
 This signal is available on D2.
 
 Single or double 1/10 second blink following reset:
-- If seen, radio is enabled and connected properly:
+- If seen, the local radio was initialized successfully:
   1. single blink: Device is in master mode.
   2. double blink: Device is in slave mode.
-- If not seen, radio is disabled.
+- A successful standalone startup has no radio blink. A startup fault may also prevent these blinks.
+- Successful radio initialization does not establish that another device can receive the transmissions.
 
-Continuous fast blink:
-- Radio is enabled but not connected properly.
+Continuous fast blink (250 ms on, 250 ms off):
+- Radio initialization, connection or data rate configuration failed.
+- An initialized EEPROM bank contains an invalid dot duration, pause duration or follower setting.
 
 Solid red:
--  Slave mode is enabled and the radio is disabled. This is an unsupported configuration.
+- Slave mode is enabled and the radio is disabled. This is an unsupported configuration.
+- The configured radio channel or device ID is invalid.
+- On a running slave, a rejected radio packet or failed message reception asserts the error indication until the next packet is processed successfully. Failed message reception also pauses playback and preserves the previous committed message.
+
+Startup faults inhibit normal output and report the specific cause as a `FAULT:` message in the serial monitor. Correct the cause and reset the device; there is no automatic recovery from a startup fault.
+
+A local transmit failure is reported as `Radio TX failed` in the serial monitor; it does not assert the status outputs or latch a fault.
 
 Short blink during message display:
 - Invalid character in the message. (**\*** will also be printed after the character in the serial monitor.)
@@ -111,7 +119,7 @@ Pin D7 serves two functions: As a code output, and a status output. In most case
 
 - As a code output, it is turned off normally. It is enabled and disabled using the '>' commands (see **message entry** below.) This setting is persisted to the EEPROM. This output does not use PWM.
 
-- As a status output, in case of an error that activates the primary status output on D2, pin D7 is also activated. This helps to alert on error conditions.
+- As a status output, pin D7 is activated along with D2 for startup faults and radio reception errors, overriding the follower setting. The radio startup blinks and invalid-character blinks use D2 only. This helps to alert on error conditions.
 
 ## Manual mode
 
