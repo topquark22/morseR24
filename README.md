@@ -176,7 +176,7 @@ To transmit (synchronize) the current message from the master to the slave, use 
 
 Set the serial monitor to send a line ending (LF, CR or CRLF). The "No line ending" setting is not supported.
 
-To enter a new message, input text in the serial monitor console. The maximum message length for new serial input is 239 characters (239 data bytes plus a terminating zero byte in EEPROM). Existing valid legacy messages occupying all 240 bytes of the message area are still supported. It accepts multiple lines and concatenates them together. A text line longer than 63 characters is truncated to its first 63 characters, with a warning; the remaining characters on that line are discarded. Overlong commands are rejected. The partial message is displayed followed by a '<' symbol indicating that more text can be entered. Enter a blank line to commit the message.
+To enter a new message, input text in the serial monitor console. The maximum message length for new serial input is 239 characters (239 data bytes plus a terminating zero byte in EEPROM). Existing valid legacy messages occupying all 240 bytes of the message area are still supported. It accepts multiple lines and concatenates them together. A text line longer than 63 characters is truncated to its first 63 characters, with a warning; the remaining characters on that line are discarded. Overlong commands are rejected. If the message reaches 239 characters, any excess text is discarded with a capacity warning; further nonempty lines are ignored. The retained message is displayed followed by a '<' symbol. Enter a blank line to commit the message, including when it is full.
 
 The following in-line characters will cause the text to be interpreted in several different ways:
 

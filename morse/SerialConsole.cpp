@@ -208,17 +208,24 @@ void SerialConsole::editMessage(LineResult result) {
   Serial.println(F(" chars per line.) Blank line commits message\n"));
 
   while (true) {
+    const uint8_t remaining = MessageStore::MAX_SERIAL_LENGTH - messageStore.stagedLength();
+    const uint8_t count = lineLength_ > remaining ? remaining : lineLength_;
     if (result == LineResult::COMPLETE && lineLength_ == 0) {
       if (messageStore.stagedLength() > 0 && messageStore.commitStaged()) {
         break;
       }
       Serial.println(F("-- Enter a nonempty message"));
-    } else if (result == LineResult::INVALID || !messageStore.appendStaged(line_, lineLength_)) {
+    } else if (remaining == 0) {
+      Serial.println(F("-- Maximum message size reached; input ignored. Blank line commits message"));
+    } else if (result == LineResult::INVALID || !messageStore.appendStaged(line_, count)) {
       messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
       Serial.println(F("Invalid message; entry cleared. Enter message from the beginning."));
     } else {
       if (result == LineResult::TRUNCATED) {
         Serial.println(F("-- entry truncated to 63 characters"));
+      }
+      if (count < lineLength_) {
+        Serial.println(F("-- message truncated to 239 characters"));
       }
       previewMessage();
       if (messageStore.stagedLength() == MessageStore::MAX_SERIAL_LENGTH) {
