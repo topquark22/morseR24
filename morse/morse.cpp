@@ -9,6 +9,10 @@
 #include <EEPROM.h>
 #include "morse.h"
 
+#ifdef _MORSER24_USE_PWM
+#include <GPIOUtils.h>
+#endif
+
 uint32_t t_dot;
 uint32_t t_dash;
 uint32_t t_space;
@@ -19,6 +23,9 @@ extern bool radioEnabled;
 extern bool transmitMode;
 
 extern bool followerEnabled;
+
+static bool logicalSignal = false;
+static bool errorIndicator = false;
 
 extern uint8_t msgBankId;
 extern uint16_t msgBankAddr;
@@ -60,16 +67,21 @@ void prepareDevice() {
   }
 }
 
+static void updateFollower() {
+  digitalWrite(PIN_OUT2, errorIndicator || (logicalSignal && followerEnabled));
+}
+
 void blinkRedLED(unsigned long ms) {
   digitalWrite(PIN_RED, HIGH);
   delay(ms);
-  digitalWrite(PIN_RED, LOW);
+  digitalWrite(PIN_RED, errorIndicator);
 }
 
 // Sets the red LED and other status
 void setErrorIndicator(bool status) {
+  errorIndicator = status;
   digitalWrite(PIN_RED, status);
-  digitalWrite(PIN_OUT2, status);
+  updateFollower();
 }
 
 void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
@@ -216,6 +228,7 @@ void writeFollowToEEPROM() {
 
 void readFollowFromEEPROM() {
   followerEnabled = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_FOLLOW);
+  updateFollower();
 }
 
 void errExit() {
@@ -225,23 +238,31 @@ void errExit() {
 }
 
 #ifdef _MORSER24_USE_PWM
+static Dejitter pwmInput(PIN_PWM, 2, 2);
+
+void initPWM() {
+  pwmInput.begin();
+}
+
 int getPWM() {
-  int pwmRaw = analogRead(PIN_PWM); // 0 to 1023
-  return pwmRaw / 4;
+  return adcToU8(pwmInput.read());
 }
 #endif
 
 void setOutput(bool value) {
+  logicalSignal = value;
+  if (value) {
+    digitalWrite(PIN_OUT_, LOW);
+  }
 #ifdef _MORSER24_USE_PWM
-  int pwmWidth = getPWM();
-  analogWrite(PIN_OUT, value * pwmWidth);
+  analogWrite(PIN_OUT, value ? getPWM() : 0);
 #else
   digitalWrite(PIN_OUT, value);
 #endif
-  digitalWrite(PIN_OUT_, 1 - value);
-  if (followerEnabled) {
-    digitalWrite(PIN_OUT2, value);
+  if (!value) {
+    digitalWrite(PIN_OUT_, HIGH);
   }
+  updateFollower();
 }
 
 bool buttonPressed() {
@@ -622,12 +643,12 @@ bool setPause(uint32_t t_pause_ms) {
 
 void setFollow(bool follow) {
   followerEnabled = follow;
+  updateFollower();
   writeFollowToEEPROM();
 }
 
 void testRoutine() {
   Serial.println(F("Manual mode"));
-  followerEnabled = true; // monitor for convenience
   int prevValue = -1;
   while (1) {
     int value = buttonPressed();

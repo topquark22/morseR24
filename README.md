@@ -14,6 +14,8 @@ Arduino Uno will work, but lacks support for PWM output.
 
 Install the RF24 library from TMRh20,Avamander version 1.4.7 or greater.
 
+Install [GPIOUtils](https://github.com/topquark22/GPIOUtils) version 2.4.4 or greater for PWM-enabled builds.
+
 ## Initialization
 
 Upload **morse/morse.ino**. The sketch will work initially with Arduino factory settings (EEPROM set to all 0xFF). If it is a used Arduino, the safest thing to is, upload **eeprom_reset/eeprom_reset.ino** first to reset the EEPROM. Then reupload **morse/morse.ino**.

@@ -156,6 +156,7 @@ void writeFollowToEEPROM();
 void readFollowFromEEPROM();
 
 #ifdef _MORSER24_USE_PWM
+void initPWM();
 int getPWM();
 #endif
 

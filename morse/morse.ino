@@ -35,15 +35,17 @@ void setup() {
   pinMode(PIN_PWR2, INPUT_PULLUP);
   pinMode(PIN_PWR1, INPUT_PULLUP);
   
+  // Establish logical OFF before enabling the output drivers.
+  digitalWrite(PIN_OUT, LOW);
+  digitalWrite(PIN_OUT_, HIGH);
+  digitalWrite(PIN_OUT2, LOW);
+  digitalWrite(PIN_RED, LOW);
+
   // Indicator LEDs
   pinMode(PIN_RED, OUTPUT); // Red (error condition)
   pinMode(PIN_OUT, OUTPUT); // Green (transmitted/received data)
   pinMode(PIN_OUT_, OUTPUT); // inverted Green (transmitted/received data)
   pinMode(PIN_OUT2, OUTPUT); // output follower (can be enabled/disabled)
-
-  digitalWrite(PIN_OUT, LOW);
-  digitalWrite(PIN_OUT_, HIGH);
-  digitalWrite(PIN_OUT2, LOW);
 
   radioEnabled = digitalRead(PIN_DISABLE_);
   transmitMode = digitalRead(PIN_XRMODE);
@@ -78,7 +80,7 @@ void setup() {
   }
   
 #ifdef _MORSER24_USE_PWM
-  pinMode(PIN_PWM, INPUT);
+  initPWM();
 
   int pwm = getPWM();
   if (pwm < 255) {
