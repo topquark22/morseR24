@@ -482,9 +482,6 @@ void displayChess(char c) {
     } else if ('1' <= C && C <= '8') {
       n = C - '0';
       dly = t_space;
-    } else if (',' == C) {
-      n = 0;
-      dly = 3 * t_space;
     } else {
       Serial.print(F("Invalid digit ")); Serial.print(c);
       return;
