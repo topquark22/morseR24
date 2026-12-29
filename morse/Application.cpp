@@ -291,6 +291,7 @@ void Application::dispatchRadioPacket() {
     }
     case RadioTransport::TOKEN_FOLLOWER: { // follower control command received
       if (!setFollow(radioTransport.decodeInteger(), Source::RADIO_PACKET)) {
+        serialConsole.println();
         serialConsole.println(F("Invalid follower packet value"));
         outputController.setErrorIndicator(true);
       }

@@ -142,6 +142,7 @@ void SerialConsole::processFollowerCommand() {
     byte value = line_[1] - '0';
     application.setFollow(value, Application::Source::SERIAL_INPUT);
   } else {
+    Serial.println();
     Serial.println(F("-- Invalid secondary output control command"));
   }
 }
@@ -172,6 +173,9 @@ void SerialConsole::processInput() {
   }
 
   if (result != LineResult::COMPLETE) {
+    if ('>' == line_[0]) {
+      Serial.println();
+    }
     Serial.println(F("-- Invalid command line"));
     return;
   }

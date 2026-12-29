@@ -157,12 +157,17 @@ static void followerInjection() {
 }
 static void followerDuringPlayback(Role role) {
   const std::string message="E$5_ E%a";
-  for(bool initial:{false,true})for(bool invalid:{false,true})for(unsigned at=1;at<=message.size();at++) {
+  const unsigned commandCount=role==Role::SLAVE?2:4;
+  for(bool initial:{false,true})for(unsigned command=0;command<commandCount;command++)for(unsigned at=1;at<=message.size();at++) {
+    const bool invalid=command!=0;
     fixture(role,message,initial);
     play();const auto baseline=delays;const auto originalPhases=phases;
     clearTrace();const auto before=EEPROM.data;
     targetRole=role;followerValue=!initial;invalidFollower=invalid;
-    injected=invalid?">2\r\n":initial?">0\r\n":">1\r\n";
+    injected=initial?">0\r\n":">1\r\n";
+    if(command==1) injected=">2\r\n";
+    if(command==2) injected=">"+std::string(63,'X')+"\r\n";
+    if(command==3) injected=std::string(">1\0\r\n",5);
     check=0;cut=at;
     if(role==Role::SLAVE) radioAvailableHook=followerInjection;
     else serialAvailableHook=followerInjection;
@@ -177,11 +182,18 @@ static void followerDuringPlayback(Role role) {
     assert(Serial.rx.empty()&&radio.rx.empty());
     if(role==Role::MASTER&&!invalid) assert(radio.tx.size()==1&&radio.tx[0][0]==RadioTransport::TOKEN_FOLLOWER&&radio.tx[0][4]==!initial);
     else assert(radio.tx.empty());
-    if(role!=Role::SLAVE) {
-      std::string diagnostic=invalid?"-- Invalid secondary output control command\n":initial?"\n-- Disabling secondary output\n":"\n-- Enabling secondary output\n";
-      auto expected=message;expected.insert(at-1,diagnostic);
-      assert(Serial.output==expected+"\n");
-    } else if(!invalid) assert(Serial.output==message+"\n");
+    std::string diagnostic;
+    if(role==Role::SLAVE) {
+      if(invalid) diagnostic="\nInvalid follower packet value\n";
+    } else if(command>=2) {
+      diagnostic="\n-- Invalid command line\n";
+    } else if(invalid) {
+      diagnostic="\n-- Invalid secondary output control command\n";
+    } else {
+      diagnostic=initial?"\n-- Disabling secondary output\n":"\n-- Enabling secondary output\n";
+    }
+    auto expected=message;expected.insert(at-1,diagnostic);
+    assert(Serial.output==expected+"\n");
     ++cases;
   }
 }
