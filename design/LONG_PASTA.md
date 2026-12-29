@@ -17,3 +17,14 @@ Recorded after the ManualControl extraction (`440860f`). All of these findings a
 LP-01 is particularly undesirable: playback and manual keying should be coordinated by the mode controller rather than one blocking operation invoking another.
 
 The remaining behavior changes, including non-blocking operation and the agreed mode-transition rules, are deferred to the appropriate phases. Revisit these findings as the corresponding work is completed.
+
+## Phase 2.6 — PlaybackEngine
+
+The playback loop and its enable flag now belong to `PlaybackEngine`; the blocking encoder cursor remains local to each playback pass. LP-01 and LP-02 now refer to `PlaybackEngine::playMessage()` instead of `displayMessage()`. Their behavior is unchanged.
+
+| ID | Finding | Planned resolution |
+| --- | --- | --- |
+| LP-06 | Playback itself checks the key and pending serial or radio input, selecting the interruption source by role. This couples waveform generation to application-level mode decisions and transport/console servicing. Even when interrupted at a character boundary, it still waits for the full repetition pause. | Steps 2.7–2.9, Phase 3 |
+| LP-07 | The serial editor's `messageChanged` flag in `loop_XMIT()` separately gates playback, skipping the first idle iteration after an edit, while `transmitMessage()` independently enables playback (LP-05). Receive completion instead enables playback and attempts it immediately. Playback scheduling and ownership of mode transitions are still split among the role-specific loops. | Steps 2.7–2.9 |
+
+Both findings are pre-existing and deliberately retained in the blocking extraction.

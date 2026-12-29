@@ -92,7 +92,7 @@ void transmitInteger(int tokenType, uint32_t value) {
 }
 
 void transmitMessage() {
-  enableDisplay(true);
+  playbackEngine.setEnabled(true);
   if (!configuration.radioEnabled()) {
     return;
   }
@@ -169,14 +169,13 @@ void processManualCommand() {
   if (0 == line[1]) {
     // "^" was entered
     Serial.println(F("-- Resuming message output"));
-    outputController.setOutput(LOW); // in case of previous ^1 command
-    delay(messageStore.spaceDuration()); // in case of previous ^1 command
+    playbackEngine.prepareResume();
     transmitMessage();
     return;
   }
   if (2 == line_len && ('0' == line[1] || '1' == line[1])) {
     byte value = line[1] - '0';
-    enableDisplay(false);
+    playbackEngine.setEnabled(false);
     Serial.print(F("-- Turning output "));
     Serial.println(value ? "on" : "off");
     manualControl.setLocalState(value);
@@ -226,7 +225,7 @@ void loop_XMIT() {
   if (!Serial.available()) {
   
     if (!messageChanged && messageStore.messageLength() > 0) {
-      displayMessage();
+      playbackEngine.playMessage();
     }
     messageChanged = false;
 
@@ -262,7 +261,7 @@ void loop_XMIT() {
     outputController.setOutput(false);
     Serial.println(F("-- Data received on serial monitor\n"));
 
-    enableDisplay(false);
+    playbackEngine.setEnabled(false);
     messageChanged = true;
     messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
 

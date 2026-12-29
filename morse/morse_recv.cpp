@@ -46,7 +46,7 @@ static void abortMessageReceive() {
 
 void receiveMessage() {
   outputController.setOutput(false);
-  enableDisplay(false);
+  playbackEngine.setEnabled(false);
   Serial.println(F("-- Receiving message"));
   // first block already in buffer
   messageStore.beginStaging(MessageStore::Stage::RADIO);
@@ -70,7 +70,7 @@ void receiveMessage() {
     abortMessageReceive();
     return;
   }
-  enableDisplay(true);
+  playbackEngine.setEnabled(true);
 }
 
 void loop_RECV() {
@@ -89,7 +89,7 @@ void loop_RECV() {
           outputController.setErrorIndicator(true);
           break;
         }
-        enableDisplay(false);
+        playbackEngine.setEnabled(false);
         manualControl.setRemoteState(value);
         break;
       }
@@ -120,5 +120,5 @@ void loop_RECV() {
       }
     }
   }
-  displayMessage();
+  playbackEngine.playMessage();
 }
