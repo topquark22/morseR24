@@ -24,7 +24,7 @@ The console is not an RPC service. Output diagnostics are human-readable; preser
 
 The existing `morse/morse_xmit.cpp` uses a 64-byte `line` buffer, accepts at most 63 bytes per read, strips CR/LF, then waits 10 ms after each byte. It waits indefinitely for additional message lines, discards the previously active text when editing starts, and can truncate text or interpret a burst suffix as another command. It identifies commands by the first byte at top level; subsequent lines in message entry are always text. It accepts unsigned decimal timing values without checking arithmetic overflow.
 
-The documented workflow is to enter one or more lines of up to 63 characters and submit a blank line to commit. The normal storage capacity is 239 data bytes plus NUL (despite the README's historical 240-character description). The old code also commits automatically when 239 bytes have accumulated; that boundary quirk is discussed in section 5.3.
+The documented workflow is to enter one or more lines of up to 63 characters and submit a blank line to commit. The normal storage capacity is 239 data bytes plus NUL (despite the README's historical 240-character description). The old code also commits automatically when 239 bytes have accumulated; v7 intentionally removes that quirk and always waits for the terminating blank line (section 5.3).
 
 Because the old reader uses a burst of available bytes rather than an explicit delimiter, it can also accept commands or text without line endings. This legacy behavior is intentionally not supported in v7; explicit delimiters are required (section 3.2). Do not blindly replace readLine() with a blocking Stream method such as readStringUntil() or parseInt().
 
@@ -182,7 +182,7 @@ By design the editor may stay open indefinitely while the user types, and the tr
 
 ### 5.2 Commit and failure
 
-A valid blank line in EDITING commits the staged text once, without interpreting it as a separate clear. Validate the full length/representation, stop/cancel any transmit operation holding the old text, replace the committed text via the store, and save the existing EEPROM representation synchronously. Return the editor to TOP_LEVEL and resume normal application servicing; restart from the beginning if the controller permits, and in master mode request a single new radio message transaction. A further genuine blank line outside editing deliberately clears the message.
+A valid blank line in EDITING is the only event that commits the staged text, including at exactly 239 bytes; do not interpret that blank line as a separate clear. Validate the full length/representation, stop/cancel any transmit operation holding the old text, replace the committed text via the store, and save the existing EEPROM representation synchronously. Return the editor to TOP_LEVEL and resume normal application servicing; restart from the beginning if the controller permits, and in master mode request a single new radio message transaction. A further genuine blank line outside editing deliberately clears the message.
 
 The controller owns the commit (and safe output state), not the parser. Stop output before a potentially long message save. No async EEPROM workflow, extra persistent setting or full TX duplicate buffer is needed. Do not continue playing an old cursor into mutable data. A local valid commit need not wait for any receiving device.
 
@@ -196,7 +196,7 @@ The normal writable text length is 239 bytes, plus NUL in the existing 240-byte 
 
 Exactly 239 bytes assembled from valid lines must never be truncated or trigger overflow solely because the terminator follows. A 240th data byte is an over-capacity edit, not an implicit new command. The old code automatically commits when it reaches 239 accumulated bytes, even without a blank line; a further blank line can then clear the just-committed message. This conflicts with the documented blank-line commit workflow.
 
-The recommended design is to keep a full 239-byte edit pending until a blank line, equally for messages below the limit. Treat exact-capacity automatic commit as a specific compatibility decision, not an accidental change: verify whether the user or host software relies on it before fixing the behavior. If required, retain the legacy automatic commit at exactly 239 rather than introducing an undocumented extra step, and agree on the meaning of a following blank line. No implementation of either policy is authorized yet. In all cases, over-capacity/truncated entry must not silently commit invalid partial data.
+The v7 requirement is to keep a full 239-byte edit pending indefinitely until a genuine blank line, exactly as for a shorter message. Reaching the limit must not cause an EEPROM write, radio transmission, playback restart or transition to TOP_LEVEL. A blank line then commits the complete 239-byte message once; only a further blank line at TOP_LEVEL clears it. If another nonempty line is submitted before the commit, reject the over-capacity replacement, preserve the previously committed message and recover through DISCARD_EDIT. This deliberately corrects the legacy automatic-commit behavior.
 
 ### 5.4 Examples
 
@@ -258,7 +258,7 @@ Feed byte arrays in arbitrary bounded service chunks with injected time and appl
 | Command recognition | Every valid command; command prefixes embedded in text/edit lines; leading/trailing spaces; uppercase timing opcode; missing or extra arguments, malformed booleans and unsupported prefix combinations; next valid command after an invalid one. |
 | Numeric validation | Zero, leading zeros, 1, defaults, UINT32_MAX, UINT32_MAX+1, excessively long digit sequence, nondigit, signs/decimal/fraction/whitespace, largest representable multiplication and practical configured boundaries. Invalid commands have no state/save/TX effect. |
 | Line capacity | 0, 1, 62, 63 and 64+ data bytes, delimiter immediately after full line, overflow suffix with ^1, overlong command, split CRLF after overflow, NUL in command/text. No accidental clear or command execution. |
-| Message entry | Single/multiline concatenation, modifiers and whitespace, blank commit/clear, 238/239 bytes and 240-byte overflow, exact-capacity legacy behavior decision, many lines over multiple iterations, invalid bytes, leading 0xFF, rejected edit/suffix followed by blank and new valid entry. Old committed message survives failure. |
+| Message entry | Single/multiline concatenation, modifiers and whitespace, blank commit/clear, 238/239 bytes pending without commit until blank line, verify no EEPROM write/TX/restart on reaching 239, successful blank-line commit of all 239 bytes, 240-byte overflow before commit, many lines over multiple iterations, invalid bytes, leading 0xFF, rejected edit/suffix followed by blank and new valid entry. Old committed message survives failure. |
 | State transitions | Edit starts in playback/manual/paused states; exclusive edit may suspend all other transmitter activities; explicit resume, empty stored message, reset mid-edit, key held when editor exits, failed local edit, invalid top-level input, timing/follower setting while paused/manual, same-value setting resend. No automatic exit from manual or resume after failed radio message. |
 | Role policy | Standalone has all local operations without RF; master sends each valid operation once, ^ sends unchanged text, boot sends nothing; slave USB is diagnostic only. |
 | Bounded service | Continuous input, long gaps, slow TX writer, coalesced preview, obsolete preview invalidation, event consumption and buffer bounds. No busy-wait, unbounded queue, stale buffer reference or repeated commit. |
@@ -267,9 +267,9 @@ For each rejected input, verify unchanged active message, settings and EEPROM, w
 
 ### 8.2 Target tests
 
-1. Test the actual Arduino Serial Monitor at 9600 baud with LF, CR and CRLF and any existing host-side tool using line endings; replay the normal supported v6 workflow verbatim. Verify unterminated commands do not execute, even after a long idle interval. Confirm the exact-capacity decision before implementation completion.
+1. Test the actual Arduino Serial Monitor at 9600 baud with LF, CR and CRLF and any existing host-side tool using line endings; replay the normal supported v6 workflow verbatim. Verify unterminated commands do not execute, even after a long idle interval.
 2. Enter commands during dot, dash, letter/word gaps, inter-message pause, continuous manual ON/OFF and key-driven test mode. Confirm responsive dispatch and proper logical output state. Measure normal time from a complete valid line to action, independently from any rare EEPROM save.
-3. Enter text slowly by line; send several short lines and blank in a single burst; exceed line and message capacity; verify no unintentional clear, no partial message save and recovery via the same blank-line workflow.
+3. Enter text slowly by line; send several short lines and blank in a single burst; reach 239 characters and wait before entering a blank line; verify no automatic commit, then commit all 239 characters. Exceed line and message capacity; verify no unintentional clear, no partial message save and recovery via the same blank-line workflow.
 4. Exercise the manual key and auxiliary controller during normal serial command entry, and radio transmission while commands arrive. Verify transmitter output stops during a message edit and normal servicing returns on leaving the editor; missed key transitions during editing are acceptable. Verify unchanged GPIO wiring, follower behavior and normal manual refresh. Stress RX and TX UART buffers with playback diagnostics; measure main-loop/radio-service gaps outside exclusive editing.
 5. Test the user-initiated retransmission after a slave loses an incomplete message; the slave remains paused with its stored text intact until a successful new transmission. Verify no slave transmission or automatic retries.
 6. Load each bank from existing EEPROM without erasing it; verify bytes correspond to the previously stored messages and settings. Exercise a valid local commit, deliberate clear and timing/follower setting updates; check exact old EEPROM offsets and changed-byte-only updates.
@@ -279,9 +279,8 @@ For each rejected input, verify unchanged active message, settings and EEPROM, w
 
 This document specifies the recommended incremental parser and editing model without implementing it. Confirm the following before implementation:
 
-1. Verify the exact 239-byte auto-commit edge and choose explicitly between preserving that legacy behavior and consistently requiring the documented blank-line commit. No silent compatibility break or accidental extra clear.
-2. Confirm the local edit-error output policy (pause if already interrupted, preserve committed data), manual key exit and current-key precedence. Radio reception failure already has its agreed pause-and-retain policy.
-3. Finalize common practical timing limits and measure service budgets, normal UART throughput and diagnostic behavior on hardware.
+1. Confirm the local edit-error output policy (pause if already interrupted, preserve committed data), manual key exit and current-key precedence. Radio reception failure already has its agreed pause-and-retain policy.
+2. Finalize common practical timing limits and measure service budgets, normal UART throughput and diagnostic behavior on hardware.
 
 Suggested implementation order after approval: deterministic line collector and tests; grammar and numeric validation; editor and bounded recovery; application command dispatch and persistence/transmission integration; bounded diagnostic writer and hardware verification. Keep the stages independently reviewable.
 
