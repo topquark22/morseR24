@@ -33,7 +33,7 @@ Preserve the following useful behavior:
 
 - D3 is the inverse of the logical signal, **not** a complementary high-frequency PWM output. D7 is digital, never PWM.
 - A code-key press enters latched manual/test mode; releasing the key turns the signal OFF but does not resume the message. Subsequent presses/releases produce the manual waveform.
-- Key-driven test mode temporarily enables the local follower for monitoring (the old test routine does this). This is separate from the stored follower setting and is not sent as a FOLLOWER command.
+- Key-driven test mode temporarily enables the local follower so that the user can monitor manual keying audibly, even from a different room. This is separate from the stored follower setting and is not sent as a FOLLOWER command.
 - Explicit serial manual ON/OFF leaves the message stored. A deliberate resume restarts it from the beginning, including synchronizing the slave in master mode.
 - The slave independently plays its stored message in normal mode. Absence of a master is not in itself an error or a playback timeout.
 
@@ -284,7 +284,7 @@ Use a mock clock, GPIO trace and synthetic application events. Test the output m
 
 ## 10. Decisions for review
 
-1. Confirm the preservation of temporary follower-on monitoring in LOCAL_KEY, and its restoration to the stored setting on exit.
+1. **Agreed:** Preserve temporary follower-on monitoring in LOCAL_KEY so the user can monitor manual keying, even from a different room. Restore the stored follower setting on exit; do not persist the override.
 2. Confirm the proposed manual-key exit policy: first USB byte exits key mode to PAUSED OFF, explicit valid commands determine subsequent mode, a held key is release-gated, and a slave accepts a deliberate remote message resume after its local key is released. This preserves the key's latched test mode and prevents stale remote ON on handover.
 3. Confirm the scope of the legacy 6T guard on explicit ^ (master/standalone, before synchronization and playback, not imposed after every update or on the slave).
 4. Confirm D7 error override versus normal D2-only startup/invalid-character indications, error-pattern priority, and fault-recovery behavior. Confirm the lease-expiry alert and recovery behavior against RADIO.md.
