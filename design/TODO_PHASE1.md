@@ -4,7 +4,7 @@ Outstanding findings from the Phase 1 final audit of `v7` (audited commit `9df79
 Original audit item numbers and severities are retained. Items 1, 6 and 7 were
 resolved in subsequent commits `4eb22f3` and `76c1704`.
 
-These issues are deferred to the indicated stages of [the implementation plan](design/IMPLEMENTATION.md);
+These issues are deferred to the indicated stages of [the implementation plan](IMPLEMENTATION.md);
 do not introduce temporary architectural or protocol changes to resolve them.
 
 ## Phase 2 — Class extraction
@@ -18,7 +18,7 @@ do not introduce temporary architectural or protocol changes to resolve them.
   lines across input bursts; do not concatenate distinct lines, execute partial
   commands or interpret an overlong line's suffix as a new command. Retain the
   checked numeric and timing validation introduced in Phase 1.
-- Design: [SERIAL.md](design/SERIAL.md), sections 3 and 4.
+- Design: [SERIAL.md](SERIAL.md), sections 3 and 4.
 
 ### Item 4 — Invalid new serial message representations (Medium)
 
@@ -32,8 +32,8 @@ do not introduce temporary architectural or protocol changes to resolve them.
   restart text entry on error. Preserve valid legacy EEPROM records, including
   240-byte full-area messages. Continue accepting unsupported but representable
   text bytes for playback diagnostics.
-- Design: [SERIAL.md](design/SERIAL.md), sections 3 and 5;
-  [V7.md](design/V7.md), EEPROM compatibility requirements.
+- Design: [SERIAL.md](SERIAL.md), sections 3 and 5;
+  [V7.md](V7.md), EEPROM compatibility requirements.
 
 ### Item 5 — Transient communication-error indication (Medium)
 
@@ -45,7 +45,7 @@ do not introduce temporary architectural or protocol changes to resolve them.
   current follower state without requiring another packet. Do not automatically
   resume playback after a failed reception. Persistent hardware/EEPROM faults
   remain latched and take precedence over transient indications.
-- Design: [OUTPUT.md](design/OUTPUT.md), status indication and priority policy.
+- Design: [OUTPUT.md](OUTPUT.md), status indication and priority policy.
 
 ## Phase 3 — Radio integration
 
@@ -61,7 +61,7 @@ do not introduce temporary architectural or protocol changes to resolve them.
   EEPROM message and remain paused until explicit recovery. A deliberate
   empty-message transaction must still be accepted. Do not add acknowledgments
   or automatic retransmissions.
-- Design: [RADIO.md](design/RADIO.md), message transaction and validation rules.
+- Design: [RADIO.md](RADIO.md), message transaction and validation rules.
 
 ## Outstanding verification (not additional audit defects)
 
