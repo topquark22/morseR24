@@ -20,7 +20,7 @@ The engine shall:
 - Operate within the flash and SRAM constraints of the classic Nano/Uno.
 - Preserve **HW-01** (existing wiring), **SER-01** (USB text input and commands), and **EE-01** (existing EEPROM layout and data). This design neither changes the user interface nor introduces new persistent settings.
 
-Playback applies identically in standalone, master and slave roles. Radio transport, manual-control leases, editing, EEPROM persistence and GPIO/PWM arbitration are not the engine's responsibility. In particular, rare synchronous EEPROM saves remain an allowed exception to normal cooperative execution; the application controller must stop playback before a long message save.
+Playback applies identically in standalone, master and slave roles. Radio transport, manual-control leases, editing, EEPROM persistence and GPIO/PWM arbitration are not the engine's responsibility. Rare message updates are an explicit exception to uninterrupted output timing. The application controller may cancel playback at any point during local entry, radio transfer or replacement and restart from the beginning of the appropriate message after completion; there is no requirement for a seamless handover, saved playback position or timing compensation during the update. Rare synchronous EEPROM saves remain an allowed exception to normal cooperative execution; stop playback before a long message save.
 
 ## 2. Separation of responsibilities
 
@@ -57,7 +57,7 @@ These ownership boundaries need not correspond to a separate C++ class for every
 
 The engine borrows a read-only view of the committed message: a pointer and explicit bounded length. It does not allocate or copy the entire message, does not inspect EEPROM directly, and does not read nor modify the staging buffer used by editing or reception.
 
-Before changing or replacing the active buffer, the application controller cancels playback and invalidates the old cursor. Only a complete validated message is committed and made available for a new start. A failed transfer or edit must not introduce a partial message into this engine.
+The application controller cancels playback when a message update begins, discarding the cursor. Once the update completes, the controller can start playback of the validated committed message from the beginning. No playback-specific buffering, synchronization or partial-character resumption is needed during updates. The separate staging storage serves message validation and recovery, not uninterrupted playback; a failed transfer or edit must not introduce a partial message into this engine.
 
 The legacy message-entry capacity remains 239 characters plus a terminator. The existing EEPROM reader can read up to 240 bytes from the message area; preserve its bounded legacy-reading behavior as specified in EE-01. Reserve an in-RAM terminator if required by the message store, but the playback cursor shall use the explicit supplied length and never read beyond it or scan into the settings region. Handle an unexpected embedded NUL safely; valid messages supplied by the store never contain one as data.
 
@@ -310,17 +310,17 @@ The mode controller owns all decisions in this table; the playback engine provid
 | Power-up / reset | Play the stored committed message if configured for normal playback and nonempty; otherwise remain idle. Start with Morse interpretation and output OFF. |
 | New valid local message committed | Cancel old playback before replacing its buffer and saving. Start the new committed message from its beginning once permitted. |
 | Valid received message committed | Same as local commit. No partial radio assembly reaches the encoder. |
-| New edit/receive transaction underway | Follow the parent design's proposed suspension policy. Do not replace the active message until validated; a failed transfer may restart the prior committed message, not a partially decoded character. |
+| New edit/receive transaction underway | Suspend playback and deassert its output. Do not preserve waveform timing or cursor position during the update. Do not replace the active message until validated; after failure, the controller may restart the prior committed message from its beginning. |
 | Serial clear / received explicit empty message | Cancel, request OFF, clear the committed message through the store; remain idle. |
 | `^0`, `^1`, local code-key takeover or corresponding valid remote manual state | Cancel current playback and hand ownership to manual control, without waiting for a dot, dash, character or pause. Engine remains suspended. |
 | `^` resume/synchronize | Cancel/reset, then start committed playback from the beginning once the controller permits. The legacy master also applies a 6T OFF guard while resuming; if preserved, implement that guard cooperatively, without waiting in the command handler. Decide its exact scope when specifying manual control. |
 | Valid `*s` or `*p` during playback | Cancel, save validated settings, restart with the new timing snapshot. |
 | Valid `*s` or `*p` during manual control | Update settings for future playback; do not resume playback. |
 | `>0`, `>1` / follower change | Applied by the output controller and persisted according to the application policy; does not change the playback cursor or encoding mode. |
-| Unrelated radio packet / incomplete serial input | The engine is not responsible for deciding mode transitions merely because bytes are pending. The controller determines which complete valid events require an interruption; radio/serial servicing continues regardless of playback phase. |
+| Unrelated radio packet / incomplete serial input | The engine is not responsible for deciding mode transitions merely because bytes are pending. The controller identifies the start of an update or other event requiring interruption; radio/serial servicing continues regardless of playback phase. |
 | Fault / failsafe requiring safe output | Cancel and deassert playback, clear pending phase; no automatic restoration of a previous ON command. |
 
-The exact manual-control and edit/receive arbitration policy is defined elsewhere in v7; these engine operations do not imply a new serial command or a new radio protocol. Master and slave independently generate their waveforms from text and duration settings. This design does not promise sample-accurate synchronization of their clocks.
+The exact manual-control and update failure/cancellation policy is defined elsewhere in v7; these engine operations do not imply a new serial command or a new radio protocol. Master and slave independently generate their waveforms from text and duration settings. This design does not promise sample-accurate synchronization of their clocks.
 
 ## 7. Resources and diagnostics
 
@@ -393,8 +393,8 @@ On a classic Nano and Uno, compile with GPIOUtils 2.4.4 and inspect linked flash
 2. Verify the custom-mode gap examples in section 8.1, especially a full Morse word gap measured from falling to following rising edge.
 3. Verify D3 inverse logical behavior and D7 follower/status policy under PWM, live A7 changes and the Uno digital output path.
 4. Generate a sustained old message containing long marks and silent periods, then deliver a new complete message, timing command, serial command or code-key takeover during each playback phase. Measure response latency and time to deassert the signal; confirm no residual three-second pause after cancellation.
-5. Exercise radio FIFO servicing during long marks and spaces, including the issue #33 120-character test message. The encoder must not starve reception, even though the full transport protocol will be verified separately.
-6. Stress simultaneous serial input, radio traffic, ADC sampling and diagnostics. Record maximum main-loop and playback-service gaps, actual mark-width error, adjacent-off interval error and cycle drift. Record synchronous EEPROM save latency separately from normal playback timing.
+5. Exercise radio FIFO servicing during long marks and spaces, including the issue #33 120-character test message. The encoder must not starve reception. Output may be interrupted for the message transfer; no waveform continuity is required. The full transport protocol will be verified separately.
+6. Stress simultaneous serial input, radio traffic, ADC sampling and diagnostics. Record maximum main-loop and playback-service gaps, actual mark-width error, adjacent-off interval error and cycle drift. Exclude message-update interruptions from normal waveform timing measurements; record synchronous EEPROM save latency separately.
 
 Acceptance is based on observed tolerances and responsiveness, not just absence of `delay()` in the source.
 
@@ -405,7 +405,7 @@ The proposed design favors straightforward cooperation over a scheduler framewor
 1. Confirm the proposed leading, repeated, trailing and mixed-mode Morse-space policy (ordinary internal word spacing is fixed at 7T).
 2. Establish supported timing bounds, measured jitter tolerance, and response to significant missed deadlines.
 3. Confirm the treatment of the unreachable chess comma branch; the proposal retains invalid-character behavior.
-4. Finalize manual takeover and `^` guard policy, and editing/receiving suspension policy in the application controller.
+4. Finalize manual takeover and `^` guard policy, and update completion/cancellation policy in the application controller.
 5. Decide whether adjacent silence phases need bounded coalescing for measured timing accuracy; prefer the simplest correct implementation.
 6. Choose final class/file names and public or internal interface details after checking compiled memory use and testability.
 
