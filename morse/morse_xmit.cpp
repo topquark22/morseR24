@@ -247,6 +247,7 @@ void loop_XMIT() {
     bool lineRead = readLine(true);
     
     if (0 == line_len) {
+      setOutput(false);
       Serial.println(F("-- Message cleared"));
       message_len = 0;
       writeMessageToEEPROM();
@@ -271,6 +272,7 @@ void loop_XMIT() {
       return;
     }
 
+    setOutput(false);
     Serial.println(F("-- Data received on serial monitor\n"));
 
     messageChanged = true;
