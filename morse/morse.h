@@ -23,19 +23,11 @@ const PROGMEM int PIN_OUT_ = 3; // inverted output
 
 const PROGMEM int PIN_RED = 2;  // LED, hemorrhoid condition
 
-#ifdef MORSER24_RF_NANO
-// boards with RF-NANO printed on them
-const PROGMEM int PIN_CE = 7;
-const PROGMEM int PIN_CSN = 8;
-const PROGMEM int PIN_OUT2 = 9; // secondary output
-const PROGMEM int PIN_XRMODE = 10; // wire to GND for recv (slave) mode; else xmit (master) mode
-#else
 // the recommended integrated boards
 const PROGMEM int PIN_CE = 10;
 const PROGMEM int PIN_CSN = 9;
 const PROGMEM int PIN_OUT2 = 7; // secondary output
 const PROGMEM int PIN_XRMODE = 8; // wire to GND for recv (slave) mode; else xmit (master) mode
-#endif
 
 // radio output power = 2*A0 + A1
 const PROGMEM int PIN_PWR2 = A0;
