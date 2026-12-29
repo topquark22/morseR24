@@ -117,15 +117,15 @@ If not using a radio, see **standalone mode** below.
 
 ### Channel setting
 
-The nRF24L01 supports wireless channels 0-125. **morseR24** supports 4 channels, from 88 to 118 in increments of 10. The channel is specified using jumpers on pins A2, A3. If none of these are wired to ground, the channel defaults to 118.
+The nRF24L01 supports wireless channels 0-125. **morseR24** supports 4 channels, from 40 to 70 in increments of 10. The channel is specified using jumpers on pins A2, A3. If none of these are wired to ground, the channel defaults to 70.
 
 Wiring chart:
 | A2  | A3  | radio channel |
 |-----|-----|---------------|
-| -   | -   | 118           |
-| GND | -   | 108           |
-| -   | GND | 98            |
-| GND | GND | 88            |
+| -   | -   | 70            |
+| GND | -   | 60            |
+| -   | GND | 50            |
+| GND | GND | 40            |
 
 A utility **freqmon/freqmon.ino** is included to identify channels with potential interference.
 
