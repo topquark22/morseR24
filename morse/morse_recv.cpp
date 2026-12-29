@@ -41,11 +41,11 @@ int messageRecvTimeout;
 static void abortMessageReceive() {
   // The committed message is unchanged; discard staging and stay paused.
   messageStore.discardStaged();
-  setErrorIndicator(true);
+  outputController.setErrorIndicator(true);
 }
 
 void receiveMessage() {
-  setOutput(false);
+  outputController.setOutput(false);
   enableDisplay(false);
   Serial.println(F("-- Receiving message"));
   // first block already in buffer
@@ -75,7 +75,7 @@ void receiveMessage() {
 
 void loop_RECV() {
   if (radio.available()) {
-    setErrorIndicator(false);
+    outputController.setErrorIndicator(false);
     radio.read(commBuffer, COMM_BUFFER_SIZE); // Read data from the nRF24L01
     switch (commBuffer[0]) {
       case TOKEN_MESSAGE: {
@@ -86,22 +86,22 @@ void loop_RECV() {
         uint32_t value = decodeInteger();
         if (value > 1) {
           Serial.println(F("Invalid manual packet value"));
-          setErrorIndicator(true);
+          outputController.setErrorIndicator(true);
           break;
         }
         enableDisplay(false);
-        setOutput(value);
+        outputController.setOutput(value);
         break;
       }
       case TOKEN_SPEED: { // speed was transmitted
         if (!setSpeed(decodeInteger())) {
-          setErrorIndicator(true);
+          outputController.setErrorIndicator(true);
         }
         break;
       }
       case TOKEN_PAUSE: { // pause was transmitted
         if (!setPause(decodeInteger())) {
-          setErrorIndicator(true);
+          outputController.setErrorIndicator(true);
         }
         break;
       }
@@ -109,14 +109,14 @@ void loop_RECV() {
         uint32_t value = decodeInteger();
         if (!setFollow(value)) {
           Serial.println(F("Invalid follower packet value"));
-          setErrorIndicator(true);
+          outputController.setErrorIndicator(true);
           break;
         }
         break;
       }
       default: { // invalid token in commBuffer[0]
         Serial.println(F("Invalid packet received"));
-        setErrorIndicator(true);
+        outputController.setErrorIndicator(true);
       }
     }
   }

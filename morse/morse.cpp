@@ -8,17 +8,6 @@
 
 #include "morse.h"
 
-#ifdef _MORSER24_USE_PWM
-#include <GPIOUtils.h>
-#endif
-
-static bool logicalSignal = false;
-static bool errorIndicator = false;
-
-static bool faultActive = false;
-static bool faultBlink = false;
-static uint32_t faultLastChange;
-
 byte commBuffer[COMM_BUFFER_SIZE];
 
 TEXT_INTERPRETATION interpretTextAs;
@@ -33,27 +22,6 @@ void showSettings() {
   Serial.print(messageStore.pauseDuration());
   Serial.println(F(" ms"));
   Serial.println();
-}
-
-static void updateFollower(bool enabled) {
-  digitalWrite(Configuration::PIN_OUT2, errorIndicator || (logicalSignal && enabled));
-}
-
-static void updateFollower() {
-  updateFollower(messageStore.followerEnabled());
-}
-
-void blinkRedLED(unsigned long ms) {
-  digitalWrite(Configuration::PIN_RED, HIGH);
-  delay(ms);
-  digitalWrite(Configuration::PIN_RED, errorIndicator);
-}
-
-// Sets the red LED and other status
-void setErrorIndicator(bool status) {
-  errorIndicator = status;
-  digitalWrite(Configuration::PIN_RED, status);
-  updateFollower();
 }
 
 bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
@@ -106,70 +74,18 @@ bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
     radio.startListening(); // Listen to see if information received
   }
 
-  // visual indication that radio has started:
-  // single blink for transmitter (master), double blink for receiver (slave)
-  blinkRedLED(100);
-  if (!configuration.transmitMode()) {
-    delay(100);
-    blinkRedLED(100);
-  }
+  outputController.blinkRadioStartup(configuration.transmitMode());
   return true;
 }
 
 void enterFault(const __FlashStringHelper* cause, bool blink) {
-  if (faultActive) {
+  if (outputController.faultActive()) {
     return;
   }
-  faultActive = true;
-  faultBlink = blink;
   enableDisplay(false);
-  setOutput(false);
-  setErrorIndicator(true);
-  faultLastChange = millis();
+  outputController.latchFault(blink);
   Serial.print(F("FAULT: "));
   Serial.println(cause);
-}
-
-bool serviceFault() {
-  if (faultActive && faultBlink) {
-    uint32_t now = millis();
-    if (now - faultLastChange >= 250) {
-      setErrorIndicator(!errorIndicator);
-      faultLastChange = now;
-    }
-  }
-  return faultActive;
-}
-
-#ifdef _MORSER24_USE_PWM
-static Dejitter pwmInput(Configuration::PIN_PWM, 2, 2);
-
-void initPWM() {
-  pwmInput.begin();
-}
-
-int getPWM() {
-  return adcToU8(pwmInput.read());
-}
-#endif
-
-void setOutput(bool value) {
-  if (faultActive) {
-    value = false;
-  }
-  logicalSignal = value;
-  if (value) {
-    digitalWrite(Configuration::PIN_OUT_, LOW);
-  }
-#ifdef _MORSER24_USE_PWM
-  analogWrite(Configuration::PIN_OUT, value ? getPWM() : 0);
-#else
-  digitalWrite(Configuration::PIN_OUT, value);
-#endif
-  if (!value) {
-    digitalWrite(Configuration::PIN_OUT_, HIGH);
-  }
-  updateFollower();
 }
 
 bool buttonPressed() {
@@ -177,9 +93,9 @@ bool buttonPressed() {
 }
 
 void beep(uint32_t beep_ms) {
-  setOutput(1);
+  outputController.setOutput(1);
   delay(beep_ms);
-  setOutput(0);
+  outputController.setOutput(0);
   delay(messageStore.dotDuration());
 }
 
@@ -213,7 +129,7 @@ static bool isValidChess(char c) {
 
 void indicateInvalidChar() {
   Serial.print(F("*"));
-  blinkRedLED(messageStore.dotDuration());
+  outputController.blinkRedLED(messageStore.dotDuration());
   delay(2 * messageStore.dotDuration());
 }
 
@@ -464,8 +380,8 @@ void displayMessage() {
   if (!displayEnabled || 0 == messageStore.messageLength()) {
     return;
   }
-  if (logicalSignal) {
-    setOutput(false);
+  if (outputController.logicalSignal()) {
+    outputController.setOutput(false);
   }
   interpretTextAs = MORSE;
   bool wordGapEligible = false;
@@ -558,7 +474,7 @@ bool setFollow(uint32_t follow) {
     return false;
   }
   // Apply the accepted output change before the synchronous EEPROM write.
-  updateFollower(follow != 0);
+  outputController.setFollower(follow != 0);
   return messageStore.setFollow(follow);
 }
 
@@ -569,7 +485,7 @@ void testRoutine() {
     int value = buttonPressed();
     if (value != prevValue) {
       prevValue = value;
-      setOutput(value);
+      outputController.setOutput(value);
       if (configuration.transmitMode()) {
         transmitInteger(TOKEN_MANUAL, value);
       }

@@ -35,10 +35,12 @@ do not introduce temporary architectural or protocol changes to resolve them.
 - Design: [SERIAL.md](SERIAL.md), sections 3 and 5;
   [V7.md](V7.md), EEPROM compatibility requirements.
 
+## Phase 3 — Non-blocking operation
+
 ### Item 5 — Transient communication-error indication (Medium)
 
-- [ ] Implement finite communication-error indication and follower arbitration
-  in step 2.3 (`OutputController`).
+- [ ] Complete the finite communication-error indication in step 3.1
+  (`OutputController`); step 2.3 extracts the existing follower and status arbitration.
 - After a rejected packet or failed reception, the current error indication on
   D2/D7 can remain asserted until another packet arrives.
 - Acceptance: indicate a communication error for one second, then restore the
@@ -47,7 +49,7 @@ do not introduce temporary architectural or protocol changes to resolve them.
   remain latched and take precedence over transient indications.
 - Design: [OUTPUT.md](OUTPUT.md), status indication and priority policy.
 
-## Phase 3 — Radio integration
+## Phase 4 — Radio integration
 
 ### Item 2 — Late legacy message terminator (High)
 

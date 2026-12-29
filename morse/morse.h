@@ -14,6 +14,7 @@
 
 #include "Configuration.h"
 #include "MessageStore.h"
+#include "OutputController.h"
 
 // packet type tokens (first byte of commBuffer)
 const int TOKEN_MANUAL = 1;
@@ -47,22 +48,11 @@ const char SW_CHESS = '%';
 // Width of serial console
 const int CONSOLE_WIDTH = 80;
 
-void blinkRedLED(unsigned long ms);
-
 void showSettings();
 
 bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel);
 
-#ifdef _MORSER24_USE_PWM
-void initPWM();
-int getPWM();
-#endif
-
-void setOutput(bool value);
-
 void enterFault(const __FlashStringHelper* cause, bool blink = true);
-
-bool serviceFault();
 
 void enableDisplay(bool enabled);
 
@@ -71,9 +61,6 @@ void displayMessage();
 bool buttonPressed();
 
 void testRoutine();
-
-// Sets the red LED and other status
-void setErrorIndicator(bool status);
 
 /*
    Sets the duration of 1 dot in ms

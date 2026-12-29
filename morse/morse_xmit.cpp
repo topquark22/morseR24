@@ -169,7 +169,7 @@ void processManualCommand() {
   if (0 == line[1]) {
     // "^" was entered
     Serial.println(F("-- Resuming message output"));
-    setOutput(LOW); // in case of previous ^1 command
+    outputController.setOutput(LOW); // in case of previous ^1 command
     delay(messageStore.spaceDuration()); // in case of previous ^1 command
     transmitMessage();
     return;
@@ -179,7 +179,7 @@ void processManualCommand() {
     enableDisplay(false);
     Serial.print(F("-- Turning output "));
     Serial.println(value ? "on" : "off");
-    setOutput(value);
+    outputController.setOutput(value);
     transmitInteger(TOKEN_MANUAL, value);
   } else {
     Serial.println(F("-- Invalid manual command"));
@@ -236,7 +236,7 @@ void loop_XMIT() {
     bool lineRead = readLine(true);
     
     if (0 == line_len) {
-      setOutput(false);
+      outputController.setOutput(false);
       Serial.println(F("-- Message cleared"));
       messageStore.clearMessage();
       transmitMessage();
@@ -260,7 +260,7 @@ void loop_XMIT() {
       return;
     }
 
-    setOutput(false);
+    outputController.setOutput(false);
     Serial.println(F("-- Data received on serial monitor\n"));
 
     enableDisplay(false);

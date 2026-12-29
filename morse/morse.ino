@@ -15,17 +15,7 @@ void setup() {
   // pushbutton
   pinMode(Configuration::PIN_BUTTON_, INPUT_PULLUP);
 
-  // Establish logical OFF before enabling the output drivers.
-  digitalWrite(Configuration::PIN_OUT, LOW);
-  digitalWrite(Configuration::PIN_OUT_, HIGH);
-  digitalWrite(Configuration::PIN_OUT2, LOW);
-  digitalWrite(Configuration::PIN_RED, LOW);
-
-  // Indicator LEDs
-  pinMode(Configuration::PIN_RED, OUTPUT); // Red (error condition)
-  pinMode(Configuration::PIN_OUT, OUTPUT); // Green (transmitted/received data)
-  pinMode(Configuration::PIN_OUT_, OUTPUT); // inverted Green (transmitted/received data)
-  pinMode(Configuration::PIN_OUT2, OUTPUT); // output follower (can be enabled/disabled)
+  outputController.begin();
 
   const __FlashStringHelper* configError = configuration.begin();
   if (configError != nullptr) {
@@ -34,9 +24,9 @@ void setup() {
   }
   
 #ifdef _MORSER24_USE_PWM
-  initPWM();
+  outputController.initPWM();
 
-  int pwm = getPWM();
+  int pwm = outputController.getPWM();
   if (pwm < 255) {
     Serial.print(F("Warning: PWM = ")); Serial.println(pwm);
   }
@@ -61,6 +51,8 @@ void setup() {
     return;
   }
 
+  outputController.setFollower(messageStore.followerEnabled());
+
   if (configuration.radioEnabled()) {
     if (!setupRadio(configuration.deviceID(), (rf24_pa_dbm_e) configuration.power(), configuration.channel())) {
       return;
@@ -83,7 +75,7 @@ void setup() {
 }
 
 void loop() {
-  if (serviceFault()) {
+  if (outputController.serviceFault()) {
     return;
   }
   if (configuration.transmitMode()) {
