@@ -13,8 +13,6 @@ const int MAX_RECV_TIME = 1000;
 
 extern RF24 radio;
 
-extern bool radioEnabled;
-
 extern bool followerEnabled;
 
 extern byte message[];

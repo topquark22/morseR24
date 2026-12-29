@@ -18,10 +18,6 @@ uint32_t t_dash;
 uint32_t t_space;
 uint32_t t_pause;
 
-extern bool radioEnabled;
-
-extern bool transmitMode;
-
 extern bool followerEnabled;
 
 static bool logicalSignal = false;
@@ -31,9 +27,6 @@ static bool faultActive = false;
 static bool faultBlink = false;
 static uint32_t faultLastChange;
 
-extern uint8_t msgBankId;
-extern uint16_t msgBankAddr;
-
 byte message[MESSAGE_SIZE + 1];
 int message_len;
 
@@ -41,7 +34,7 @@ byte commBuffer[COMM_BUFFER_SIZE];
 
 TEXT_INTERPRETATION interpretTextAs;
 
-RF24 radio(PIN_CE, PIN_CSN, SPI_SPEED);
+RF24 radio(Configuration::PIN_CE, Configuration::PIN_CSN, Configuration::SPI_SPEED);
 
 void clearMessage() {
   message[0] = 0;
@@ -59,32 +52,32 @@ void showSettings() {
 }
 
 void prepareDevice() {
-  if (NOT_SET == EEPROM.read(msgBankAddr)) {
+  if (NOT_SET == EEPROM.read(configuration.msgBankAddr())) {
     Serial.print(F("Initializing unused message bank "));
-    Serial.println(msgBankId);
+    Serial.println(configuration.msgBankId());
     // Validate the default speed against the default pause, not uninitialized RAM.
-    t_pause = t_PAUSE;
-    setSpeed(t_DOT);
-    setPause(t_PAUSE);
-    setFollow(false);
-    EEPROM.update(msgBankAddr, 0);
+    t_pause = Configuration::DEFAULT_PAUSE_MS;
+    setSpeed(Configuration::DEFAULT_DOT_MS);
+    setPause(Configuration::DEFAULT_PAUSE_MS);
+    setFollow(Configuration::DEFAULT_FOLLOWER);
+    EEPROM.update(configuration.msgBankAddr(), 0);
   }
 }
 
 static void updateFollower() {
-  digitalWrite(PIN_OUT2, errorIndicator || (logicalSignal && followerEnabled));
+  digitalWrite(Configuration::PIN_OUT2, errorIndicator || (logicalSignal && followerEnabled));
 }
 
 void blinkRedLED(unsigned long ms) {
-  digitalWrite(PIN_RED, HIGH);
+  digitalWrite(Configuration::PIN_RED, HIGH);
   delay(ms);
-  digitalWrite(PIN_RED, errorIndicator);
+  digitalWrite(Configuration::PIN_RED, errorIndicator);
 }
 
 // Sets the red LED and other status
 void setErrorIndicator(bool status) {
   errorIndicator = status;
-  digitalWrite(PIN_RED, status);
+  digitalWrite(Configuration::PIN_RED, status);
   updateFollower();
 }
 
@@ -130,7 +123,7 @@ bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
   radio.setAutoAck(false);
   radio.setRetries(0, 0);
 
-  if (transmitMode) {
+  if (configuration.transmitMode()) {
     radio.openWritingPipe(deviceID); // Get NRF24L01 ready to transmit
     radio.stopListening();
   } else { // recv mode
@@ -141,7 +134,7 @@ bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
   // visual indication that radio has started:
   // single blink for transmitter (master), double blink for receiver (slave)
   blinkRedLED(100);
-  if (!transmitMode) {
+  if (!configuration.transmitMode()) {
     delay(100);
     blinkRedLED(100);
   }
@@ -154,11 +147,11 @@ void writeMessageToEEPROM() {
     return;
   }
   for (int i = 0; i < message_len; i++) {
-    EEPROM.update(msgBankAddr + i, message[i]);
+    EEPROM.update(configuration.msgBankAddr() + i, message[i]);
   }
   // A full-area legacy message has no terminator in EEPROM.
   if (message_len < MESSAGE_SIZE) {
-    EEPROM.update(msgBankAddr + message_len, 0);
+    EEPROM.update(configuration.msgBankAddr() + message_len, 0);
   }
 }
 
@@ -174,7 +167,7 @@ void printMessage() {
 void readMessageFromEEPROM() {
   message_len = 0;
   while (message_len < MESSAGE_SIZE) {
-    byte b = EEPROM.read(msgBankAddr + message_len);
+    byte b = EEPROM.read(configuration.msgBankAddr() + message_len);
     if (b == 0) {
       break;
     }
@@ -201,7 +194,7 @@ uint32_t readIntFromEEPROM(uint16_t addr) {
   return value;
 }
 void writeSpeedToEEPROM() {
-  writeIntToEEPROM(msgBankAddr + OFFSET_ADDR_SPEED, t_dot);
+  writeIntToEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_SPEED, t_dot);
 }
 
 // The longest individual playback phase is 12 dot durations.
@@ -214,7 +207,7 @@ static bool isValidTimingChange(uint32_t dot, uint32_t pause) {
 }
 
 bool readSpeedFromEEPROM() {
-  uint32_t dot = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_SPEED);
+  uint32_t dot = readIntFromEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_SPEED);
   if (!isSafeDotDuration(dot)) {
     enterFault(F("Invalid EEPROM dot duration"));
     return false;
@@ -226,11 +219,11 @@ bool readSpeedFromEEPROM() {
 }
 
 void writePauseToEEPROM() {
-  writeIntToEEPROM(msgBankAddr + OFFSET_ADDR_PAUSE, t_pause);
+  writeIntToEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_PAUSE, t_pause);
 }
 
 bool readPauseFromEEPROM() {
-  uint32_t pause = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_PAUSE);
+  uint32_t pause = readIntFromEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_PAUSE);
   if (pause == 0) {
     enterFault(F("Invalid EEPROM pause duration"));
     return false;
@@ -240,11 +233,11 @@ bool readPauseFromEEPROM() {
 }
 
 void writeFollowToEEPROM() {
-  writeIntToEEPROM(msgBankAddr + OFFSET_ADDR_FOLLOW, followerEnabled);
+  writeIntToEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_FOLLOW, followerEnabled);
 }
 
 bool readFollowFromEEPROM() {
-  uint32_t follow = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_FOLLOW);
+  uint32_t follow = readIntFromEEPROM(configuration.msgBankAddr() + OFFSET_ADDR_FOLLOW);
   if (follow > 1) {
     enterFault(F("Invalid EEPROM follower setting"));
     return false;
@@ -280,7 +273,7 @@ bool serviceFault() {
 }
 
 #ifdef _MORSER24_USE_PWM
-static Dejitter pwmInput(PIN_PWM, 2, 2);
+static Dejitter pwmInput(Configuration::PIN_PWM, 2, 2);
 
 void initPWM() {
   pwmInput.begin();
@@ -297,21 +290,21 @@ void setOutput(bool value) {
   }
   logicalSignal = value;
   if (value) {
-    digitalWrite(PIN_OUT_, LOW);
+    digitalWrite(Configuration::PIN_OUT_, LOW);
   }
 #ifdef _MORSER24_USE_PWM
-  analogWrite(PIN_OUT, value ? getPWM() : 0);
+  analogWrite(Configuration::PIN_OUT, value ? getPWM() : 0);
 #else
-  digitalWrite(PIN_OUT, value);
+  digitalWrite(Configuration::PIN_OUT, value);
 #endif
   if (!value) {
-    digitalWrite(PIN_OUT_, HIGH);
+    digitalWrite(Configuration::PIN_OUT_, HIGH);
   }
   updateFollower();
 }
 
 bool buttonPressed() {
-  return !digitalRead(PIN_BUTTON_);
+  return !digitalRead(Configuration::PIN_BUTTON_);
 }
 
 void beep(uint32_t beep_ms) {
@@ -616,9 +609,9 @@ void displayMessage() {
         testRoutine(); // never returns
     }
 
-    if (!transmitMode) {
+    if (!configuration.transmitMode()) {
       // recv mode
-      if (radioEnabled && radio.available()) {
+      if (configuration.radioEnabled() && radio.available()) {
         // abort display when new message comes in
         break;
       }
@@ -710,7 +703,7 @@ void testRoutine() {
     if (value != prevValue) {
       prevValue = value;
       setOutput(value);
-      if (transmitMode) {
+      if (configuration.transmitMode()) {
         transmitInteger(TOKEN_MANUAL, value);
       }
     }

@@ -9,8 +9,6 @@ extern uint32_t t_dash;
 extern uint32_t t_space;
 extern uint32_t t_pause;
 
-extern bool radioEnabled;
-
 extern bool followerEnabled;
 
 extern byte message[];
@@ -87,7 +85,7 @@ static bool writeRadioPacket() {
 }
 
 void transmitInteger(int tokenType, uint32_t value) {
-  if (!radioEnabled) {
+  if (!configuration.radioEnabled()) {
     return;
   }
   clearCommBuffer(tokenType);
@@ -100,7 +98,7 @@ void transmitInteger(int tokenType, uint32_t value) {
 
 void transmitMessage() {
   enableDisplay(true);
-  if (!radioEnabled) {
+  if (!configuration.radioEnabled()) {
     return;
   }
   Serial.println(F("-- Transmitting message"));
