@@ -123,7 +123,7 @@ Only when no edit is in progress, classify a complete nonempty line by its first
 | `*p` followed by one or more D | Set inter-message pause in milliseconds. |
 | Nonempty line not starting with `^`, `>` or `*` | First line of a new message; begin an editing transaction. |
 
-A top-level line beginning with a command introducer must be exactly a valid command. For example `^00`, `^1X`, `>2`, `*S100`, `*s`, `*s-1`, `*p1.5` and `*p100 ` are invalid commands, not text or partial commands. Do not trim leading/trailing whitespace or accept a new syntax. A leading space followed by a command introducer is text, just as before. Lowercase `s` and `p` are case-sensitive. Numeric leading zeros remain valid when the resulting duration is positive and in range.
+A top-level line beginning with a command introducer must be exactly a valid command. For example <ins><code>^00</code></ins>, <ins><code>^1X</code></ins>, <ins><code>&gt;2</code></ins>, <ins><code>*S100</code></ins>, <ins><code>*s</code></ins>, <ins><code>*s-1</code></ins>, <ins><code>*p1.5</code></ins> and <ins><code>*p100␠</code></ins> (␠ denotes a literal trailing space) are invalid commands, not text or partial commands. Do not trim leading/trailing whitespace or accept a new syntax. A leading space followed by a command introducer is text, just as before. Lowercase `s` and `p` are case-sensitive. Numeric leading zeros remain valid when the resulting duration is positive and in range.
 
 The interpretation modifiers `_`, `$`, `#`, `%` are ordinary text at this layer; the Playback Encoder interprets them. No escaping or quoting rule is introduced. Existing limitations of starting a new message with a reserved command prefix are not silently changed.
 
