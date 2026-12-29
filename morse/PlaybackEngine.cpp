@@ -1,5 +1,8 @@
 #include "PlaybackEngine.h"
-#include "morse.h"
+#include "Application.h"
+#include "MessageStore.h"
+#include "OutputController.h"
+#include "SerialConsole.h"
 #include "Encoder.h"
 
 PlaybackEngine playbackEngine;
@@ -21,19 +24,7 @@ void PlaybackEngine::playMessage() {
   const uint32_t dotDuration = messageStore.dotDuration();
   while (encoder.hasNextCharacter()) {
 
-    if (manualControl.keyPressed()) {
-      serialConsole.println(F("-- Entering test mode"));
-      manualControl.runKeyMode();
-    }
-
-    if (!configuration.transmitMode()) {
-      // recv mode
-      if (configuration.radioEnabled() && radioPlaybackInterrupted()) {
-        // abort display when new message comes in
-        break;
-      }
-    } else if (serialConsole.playbackInterrupted()) {
-      // abort display to allow entry of new message
+    if (application.playbackInterrupted()) {
       break;
     }
 

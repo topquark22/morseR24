@@ -1,5 +1,7 @@
 #include "SerialConsole.h"
-#include "morse.h"
+#include "Application.h"
+#include "Configuration.h"
+#include "MessageStore.h"
 
 SerialConsole serialConsole;
 
@@ -21,14 +23,8 @@ bool SerialConsole::available() {
   return true;
 }
 
-bool SerialConsole::playbackInterrupted() {
-  while (available()) {
-    if (Serial.peek() != '>') {
-      return true;
-    }
-    processInput();
-  }
-  return false;
+bool SerialConsole::followerCommandPending() {
+  return Serial.peek() == '>';
 }
 
 // Blocking collection of one complete line. Keep at most 63 data bytes,
@@ -129,18 +125,12 @@ void SerialConsole::previewMessage() {
 void SerialConsole::processManualCommand() {
   if (1 == lineLength_) {
     // "^" was entered
-    Serial.println(F("-- Resuming message output"));
-    playbackEngine.prepareResume();
-    playbackEngine.setEnabled(true);
-    radioTransport.transmitMessage();
+    application.resumeMessage();
     return;
   }
   if (2 == lineLength_ && ('0' == line_[1] || '1' == line_[1])) {
     byte value = line_[1] - '0';
-    playbackEngine.setEnabled(false);
-    Serial.print(F("-- Turning output "));
-    Serial.println(value ? "on" : "off");
-    manualControl.setLocalState(value);
+    application.setManualOutput(value);
   } else {
     Serial.println(F("-- Invalid manual command"));
   }
@@ -150,12 +140,7 @@ void SerialConsole::processManualCommand() {
 void SerialConsole::processFollowerCommand() {
   if (2 == lineLength_ && ('0' == line_[1] || '1' == line_[1])) {
     byte value = line_[1] - '0';
-    Serial.println();
-    Serial.print(F("-- "));
-    Serial.print(value ? "Enabling" : "Disabling");
-    Serial.println(F(" secondary output"));
-    setFollow(value);
-    radioTransport.transmitInteger(RadioTransport::TOKEN_FOLLOWER, value);
+    application.setFollow(value, Application::Source::SERIAL_INPUT);
   } else {
     Serial.println(F("-- Invalid secondary output control command"));
   }
@@ -164,39 +149,31 @@ void SerialConsole::processFollowerCommand() {
 void SerialConsole::processStarCommand() {
   if ('s' == line_[1]) { // speed change
     uint32_t speed = parseIntFromLine();
-    if (setSpeed(speed)) {
-      radioTransport.transmitInteger(RadioTransport::TOKEN_SPEED, messageStore.dotDuration());
-    }
+    application.setSpeed(speed, Application::Source::SERIAL_INPUT);
   } else if ('p' == line_[1]) { // pause change
     uint32_t pause = parseIntFromLine();
-    if (setPause(pause)) {
-      radioTransport.transmitInteger(RadioTransport::TOKEN_PAUSE, messageStore.pauseDuration());
-    }
+    application.setPause(pause, Application::Source::SERIAL_INPUT);
   } else {
     Serial.println(F("-- Invalid star command"));
   }
 }
 
-bool SerialConsole::processInput() {
+void SerialConsole::processInput() {
   LineResult result = readLine();
 
   if (result == LineResult::COMPLETE && lineLength_ == 0) {
-    outputController.setOutput(false);
-    Serial.println(F("-- Message cleared"));
-    messageStore.clearMessage();
-    playbackEngine.setEnabled(true);
-    radioTransport.transmitMessage();
-    return false;
+    application.clearMessage();
+    return;
   }
 
   if ('^' != line_[0] && '>' != line_[0] && '*' != line_[0]) {
     editMessage(result);
-    return true;
+    return;
   }
 
   if (result != LineResult::COMPLETE) {
     Serial.println(F("-- Invalid command line"));
-    return false;
+    return;
   }
 
   if ('^' == line_[0]) {
@@ -206,14 +183,10 @@ bool SerialConsole::processInput() {
   } else {
     processStarCommand();
   }
-  return false;
 }
 
 void SerialConsole::editMessage(LineResult result) {
-  outputController.setOutput(false);
-  Serial.println(F("-- Data received on serial monitor\n"));
-
-  playbackEngine.setEnabled(false);
+  application.beginMessageEdit();
   messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
 
   Serial.print(F("-- Append to message (max "));
@@ -253,6 +226,5 @@ void SerialConsole::editMessage(LineResult result) {
     }
     result = readLine();
   }
-  playbackEngine.setEnabled(true);
-  radioTransport.transmitMessage();
+  application.finishMessageEdit();
 }

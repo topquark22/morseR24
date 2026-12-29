@@ -5,10 +5,8 @@ public:
   void begin();
   bool keyPressed() const;
 
-  // Apply accepted manual control requests. Only a local change on the
-  // transmitter may send a manual packet; received states are never echoed.
-  void setLocalState(bool value);
-  void setRemoteState(bool value);
+  // Apply the accepted manual state. Application decides whether to transmit it.
+  void setState(bool value);
 
   // Retain the existing blocking keying loop until the cooperative conversion.
   void runKeyMode();

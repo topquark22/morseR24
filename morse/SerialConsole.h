@@ -9,15 +9,14 @@ public:
   void begin();
   // Ignore the optional LF after a CR, without waiting for another byte.
   bool available();
-  // Apply follower commands in place; leave other input for the main loop.
-  bool playbackInterrupted();
+  // Classify the next byte after available() has reported input.
+  bool followerCommandPending();
 
   void showSettings();
   void showInstructions();
 
   // Process one complete command or run the exclusive blocking editor.
-  // True only when a replacement message has been committed.
-  bool processInput();
+  void processInput();
 
   // Keep the existing synchronous diagnostics behind the console interface.
   template<typename T> void print(T value) { Serial.print(value); }

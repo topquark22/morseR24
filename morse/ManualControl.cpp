@@ -1,5 +1,8 @@
 #include "ManualControl.h"
-#include "morse.h"
+#include "Application.h"
+#include "Configuration.h"
+#include "OutputController.h"
+#include "SerialConsole.h"
 
 ManualControl manualControl;
 
@@ -11,14 +14,7 @@ bool ManualControl::keyPressed() const {
   return !digitalRead(Configuration::PIN_BUTTON_);
 }
 
-void ManualControl::setLocalState(bool value) {
-  outputController.setOutput(value);
-  if (configuration.transmitMode()) {
-    radioTransport.transmitInteger(RadioTransport::TOKEN_MANUAL, value);
-  }
-}
-
-void ManualControl::setRemoteState(bool value) {
+void ManualControl::setState(bool value) {
   outputController.setOutput(value);
 }
 
@@ -29,10 +25,10 @@ void ManualControl::runKeyMode() {
     int value = keyPressed();
     if (value != prevValue) {
       prevValue = value;
-      setLocalState(value);
+      application.setManualKeyState(value);
     }
     delay(10);
-    if (serialConsole.available()) {
+    if (application.manualKeyInterrupted()) {
       serialConsole.println(F("Exiting manual mode"));
       return;
     }
