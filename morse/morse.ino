@@ -12,8 +12,7 @@ void setup() {
 
   Serial.begin(Configuration::BAUD_RATE);
 
-  // pushbutton
-  pinMode(Configuration::PIN_BUTTON_, INPUT_PULLUP);
+  manualControl.begin();
 
   outputController.begin();
 

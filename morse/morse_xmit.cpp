@@ -179,8 +179,7 @@ void processManualCommand() {
     enableDisplay(false);
     Serial.print(F("-- Turning output "));
     Serial.println(value ? "on" : "off");
-    outputController.setOutput(value);
-    transmitInteger(TOKEN_MANUAL, value);
+    manualControl.setLocalState(value);
   } else {
     Serial.println(F("-- Invalid manual command"));
   }
@@ -220,8 +219,8 @@ bool messageChanged = false;
 
 void loop_XMIT() {
 
-  if (buttonPressed()) {
-    testRoutine();
+  if (manualControl.keyPressed()) {
+    manualControl.runKeyMode();
   }
  
   if (!Serial.available()) {

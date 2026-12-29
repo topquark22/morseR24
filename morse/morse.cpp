@@ -87,10 +87,6 @@ void enterFault(const __FlashStringHelper* cause, bool blink) {
   Serial.println(cause);
 }
 
-bool buttonPressed() {
-  return !digitalRead(Configuration::PIN_BUTTON_);
-}
-
 bool displayEnabled = true;
 
 void enableDisplay(bool enable) {
@@ -109,9 +105,9 @@ void displayMessage() {
   const uint32_t dotDuration = messageStore.dotDuration();
   while (encoder.hasNextCharacter()) {
 
-    if (buttonPressed()) {
+    if (manualControl.keyPressed()) {
         Serial.println(F("-- Entering test mode"));
-        testRoutine(); // never returns
+        manualControl.runKeyMode();
     }
 
     if (!configuration.transmitMode()) {
@@ -190,24 +186,4 @@ bool setFollow(uint32_t follow) {
   // Apply the accepted output change before the synchronous EEPROM write.
   outputController.setFollower(follow != 0);
   return messageStore.setFollow(follow);
-}
-
-void testRoutine() {
-  Serial.println(F("Manual mode"));
-  int prevValue = -1;
-  while (1) {
-    int value = buttonPressed();
-    if (value != prevValue) {
-      prevValue = value;
-      outputController.setOutput(value);
-      if (configuration.transmitMode()) {
-        transmitInteger(TOKEN_MANUAL, value);
-      }
-    }
-    delay(10);
-    if (Serial.available()) {
-      Serial.println(F("Exiting manual mode"));
-      return;
-    }
-  }
 }

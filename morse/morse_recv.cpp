@@ -90,7 +90,7 @@ void loop_RECV() {
           break;
         }
         enableDisplay(false);
-        outputController.setOutput(value);
+        manualControl.setRemoteState(value);
         break;
       }
       case TOKEN_SPEED: { // speed was transmitted

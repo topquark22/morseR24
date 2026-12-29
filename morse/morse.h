@@ -15,6 +15,7 @@
 #include "Configuration.h"
 #include "MessageStore.h"
 #include "OutputController.h"
+#include "ManualControl.h"
 
 // packet type tokens (first byte of commBuffer)
 const int TOKEN_MANUAL = 1;
@@ -43,10 +44,6 @@ void enableDisplay(bool enabled);
 
 void displayMessage();
 
-bool buttonPressed();
-
-void testRoutine();
-
 /*
    Sets the duration of 1 dot in ms
 */
@@ -61,5 +58,3 @@ bool setFollow(uint32_t follow);
  * @return number of bytes appended, or -1 for an invalid packet
  */
 int decodeCommBuffer();
-
-void testRoutine();
