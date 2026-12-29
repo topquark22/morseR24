@@ -71,7 +71,7 @@ The following names describe operations and contracts, not a finalized header or
 | Start(message, length, timings) | Bind the committed view and a validated timing snapshot, reset cursor and mode to Morse, enable repeated playback, and leave the engine ready to prepare its first phase. Return promptly. |
 | Service | Advance a bounded amount of work, apply any due logical output transition through the approved output path, and return immediately. Call frequently from the main loop. |
 | Cancel / suspend | Reset the timer, discard pending phase and character state, request OFF immediately while playback owns the output, and enter a state that cannot request another mark. Idempotent. |
-| Restart | Cancel and start from the beginning of the current committed message with the current validated timings, optionally entering MESSAGE_PAUSE first for the full new P after a timing change. No resume of a partially emitted character. |
+| Restart | Cancel and start from the beginning of the current committed message with the current validated timings, entering MESSAGE_PAUSE first for the full configured P after explicit resume or a timing change. No resume of a partially emitted character. |
 | Query state | Report whether playback is active, idle, paused or suspended; expose the logical requested signal and, if needed, cursor/phase for diagnostics. Do not cause hardware side effects. |
 
 Start/restart and cancel are application events, not responses to arbitrary bytes waiting on a serial or radio interface. The engine never decides whether a packet is relevant or whether a remote command is authorized. It emits logical ON/OFF to an output arbitration path; when suspended, it must never repeatedly assert OFF over an unrelated manual output.
@@ -240,7 +240,7 @@ An empty committed message is IDLE and stays OFF; it does not repeatedly arm pau
 | PREPARE | OFF | Reset | Obtain the next phase from the bounded cursor. |
 | MARK | ON | Armed | A dot or dash is active, with a defined duration. |
 | SPACE | OFF | Armed | Intra-element, trailing, literal-space or invalid-character silence. |
-| MESSAGE_PAUSE | OFF | Armed | A complete message has finished, or a validated timing change has been saved; start the next full message after P. |
+| MESSAGE_PAUSE | OFF | Armed | A complete message has finished, an explicit resume was requested, or a validated timing change has been saved; start the next full message after P. |
 | SUSPENDED | Not an output owner | Reset | Cancelled/disabled. Application controller owns the output and must explicitly start playback again. |
 
 ```mermaid
@@ -255,11 +255,11 @@ stateDiagram-v2
     SPACE --> PREPARE: silence elapsed
     MESSAGE_PAUSE --> PREPARE: pause elapsed / reset cursor
     SUSPENDED --> PREPARE: explicit start nonempty
-    SUSPENDED --> MESSAGE_PAUSE: timing-change restart nonempty
+    SUSPENDED --> MESSAGE_PAUSE: explicit resume or timing-change restart nonempty
     SUSPENDED --> IDLE: explicit start empty
 ```
 
-From **any** state, cancellation immediately resets the timer, releases the playback output request in the OFF state and enters SUSPENDED (or IDLE when clearing playback entirely). A restart is an explicit cancellation followed by start; it never waits for the old phase. When a valid timing change is accepted in playback mode, cancel and save, then bind the new timing snapshot and enter MESSAGE_PAUSE for a full P before preparing the first character. Reuse the existing phase timer, not an additional pause timer. A nonempty message is necessary to restart; an empty one remains idle.
+From **any** state, cancellation immediately resets the timer, releases the playback output request in the OFF state and enters SUSPENDED (or IDLE when clearing playback entirely). A restart is an explicit cancellation followed by start; it never waits for the old phase. When a valid timing change is accepted in playback mode, cancel and save, then bind the new timing snapshot and enter MESSAGE_PAUSE for a full P before preparing the first character. On explicit `^`, enter the same MESSAGE_PAUSE state for the full configured P before restarting; the application may submit the one pending master synchronization when this pause expires. Reuse the existing phase timer, not an additional pause timer. A nonempty message is necessary to restart; an empty one remains idle.
 
 When a MARK ends, request OFF on that same service call. The following space is known from the current cursor (T between marks or the character's trailing gap) and can be armed immediately; there is no need to scan future characters before deasserting the output. On SPACE expiration, bounded preparation may produce the next mark or another silence. If it produces a modifier/event only, remain safely OFF in PREPARE until the next service call.
 
@@ -315,7 +315,7 @@ The mode controller owns all decisions in this table; the playback engine provid
 | Failed / incomplete radio message reception | Discard staged text; retain the previous committed message in RAM and EEPROM. Keep the engine SUSPENDED and logical output OFF. Do not restart until explicit resume (normally successful ^ synchronization or a new valid received message); a deliberate newer manual command can take ownership as usual. |
 | Serial clear / received explicit empty message | Cancel, request OFF, clear the committed message through the store; remain idle. |
 | `^0`, `^1`, local code-key takeover or corresponding valid remote manual state | Cancel current playback and hand ownership to manual control, without waiting for a dot, dash, character or pause. Engine remains suspended. |
-| `^` resume/synchronize | Cancel/reset, then start committed playback from the beginning once the controller permits. The legacy master also applies a 6T OFF guard while resuming; if preserved, implement that guard cooperatively, without waiting in the command handler. Decide its exact scope when specifying manual control. |
+| `^` resume/synchronize | Cancel/reset and enter MESSAGE_PAUSE for the full configured P, then start committed playback from the beginning once the controller permits. In master mode initiate the one synchronization at pause expiry; the slave starts on successful message commit without an extra pause. Empty message remains idle and may synchronize immediately. No legacy 6T guard. |
 | Valid `*s` or `*p` during playback | Cancel at any point, save validated settings in RAM/EEPROM, then enter MESSAGE_PAUSE for the full resulting P and restart from the beginning with the new timing snapshot. A later mode-changing action cancels that pending restart. |
 | Valid `*s` or `*p` during manual control or paused after reception failure | Update settings in RAM/EEPROM for future playback; retain the current mode, do not force manual output OFF and do not resume playback. |
 | `>0`, `>1` / follower change | Applied by the output controller and persisted according to the application policy; does not change the playback cursor or encoding mode. |
@@ -380,7 +380,7 @@ Use a mock millisecond clock (or equivalent deterministic timer adapter around t
 - Start a nonempty message, verify initial state, every transition and the repeat pause; an empty message remains OFF.
 - At exactly the phase deadline, confirm transition. Just before the deadline, confirm no premature transition.
 - Test cancellation during PREPARE, MARK, SPACE and MESSAGE_PAUSE; expect immediate OFF when playback owns the signal and no new mark on later services. Test repeated cancellation and restart.
-- Verify start/reset twice, repeat, message replacement, manual ownership transfer, and timing changes during playback versus manual or paused mode. Verify a full resulting P after each timing save while playing (including another timing change during that pause), no change of manual ownership or forced OFF, and cancellation of the pending restart on manual takeover. Verify an incomplete radio reception leaves the stored message unchanged and engine suspended until deliberate resume. Ensure a stale timer or queued logical request cannot assert a cancelled waveform.
+- Verify start/reset twice, repeat, message replacement, manual ownership transfer, and timing changes during playback versus manual or paused mode. Verify a full configured P after explicit resume, including repeated resume/timing changes and cancellation before expiry; verify a full resulting P after each timing save while playing (including another timing change during that pause), no change of manual ownership or forced OFF, and cancellation of the pending restart on manual takeover. Verify an incomplete radio reception leaves the stored message unchanged and engine suspended until deliberate resume. Ensure a stale timer or queued logical request cannot assert a cancelled waveform.
 - Inject delayed service; check that the current mark is deasserted on servicing, subsequent marks retain their nominal duration (no compressed catch-up), and the cursor advances at most the bounded number of operations defined for one service call.
 - Test milliseconds rollover around UINT32_MAX with a mark, space and message pause spanning wrap. Test the one-day pause and 10:1 boundaries for new settings, including both endpoints and adjacent invalid values; reject zero, out-of-range and overflowing durations before multiplying. Verify otherwise usable legacy timing values outside the new-input limits remain usable.
 - Exercise a message containing a long run of zero-time modifiers and verify the main loop continues servicing other work between preparation steps.
@@ -407,7 +407,7 @@ The proposed design favors straightforward cooperation over a scheduler framewor
 1. Confirm the proposed leading, repeated, trailing and mixed-mode Morse-space policy (ordinary internal word spacing is fixed at 7T).
 2. Measure jitter tolerance and determine the response to significant missed deadlines. The new-input timing bounds are agreed in section 5.4.
 3. Confirm the treatment of the unreachable chess comma branch; the proposal retains invalid-character behavior.
-4. Finalize manual takeover and `^` guard policy, and update completion/cancellation policy in the application controller.
+4. Finalize manual takeover and update completion/cancellation policy in the application controller. Explicit `^` resume uses the agreed full P pause, not a separate guard.
 5. Decide whether adjacent silence phases need bounded coalescing for measured timing accuracy; prefer the simplest correct implementation.
 6. Choose final class/file names and public or internal interface details after checking compiled memory use and testability.
 
