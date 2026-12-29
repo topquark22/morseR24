@@ -2,7 +2,7 @@
 
 An Arduino sketch that converts text to Morse code and other formats, outputs to GPIO, and can transmit message to slave devices using an nRF24L01 radio.
 
-It can store up to 4 different messages of up to 240 characters each (selectable by jumpers.)
+It can store up to 4 different messages (selectable by jumpers), each containing up to 239 characters when entered via the serial monitor.
 
 ## Hardware requirements
 
@@ -18,7 +18,11 @@ Install [GPIOUtils](https://github.com/topquark22/GPIOUtils) version 2.4.4 or gr
 
 ## Initialization
 
-Upload **morse/morse.ino**. The sketch will work initially with Arduino factory settings (EEPROM set to all 0xFF). If it is a used Arduino, the safest thing to is, upload **eeprom_reset/eeprom_reset.ino** first to reset the EEPROM. Then reupload **morse/morse.ino**.
+Upload **morse/morse.ino**. The sketch will work initially with Arduino factory settings (EEPROM set to all 0xFF). When a previously unused message bank is selected, it is initialized with an empty message and the default settings.
+
+When upgrading an existing morseR24 installation, upload the new sketch without erasing the EEPROM. The existing layout is preserved, and valid messages and settings in all 4 banks are retained.
+
+**Do not run eeprom_reset/eeprom_reset.ino when upgrading or changing message banks.** This utility deliberately erases the entire EEPROM, including all stored messages and settings. Use it only if you intend to start afresh (for example, when repurposing an Arduino with unrelated EEPROM contents). Back up any data you wish to keep before running it, then reupload **morse/morse.ino**.
 
 ## Wiring
 
@@ -170,7 +174,7 @@ Connect to computer via USB.
 
 To transmit (synchronize) the current message from the master to the slave, use the **^** command.
 
-To enter a new message, input text in the serial monitor console. The maximum message length is 240 characters. It accepts multiple lines (as the serial input buffer can only accept 63 characters at a time) and concatenates them together. The partial message is displayed followed by a '<' symbol indicating that more text can be entered. Enter a blank line to commit the message.
+To enter a new message, input text in the serial monitor console. The maximum message length for new serial input is 239 characters (239 data bytes plus a terminating zero byte in EEPROM). Existing valid legacy messages occupying all 240 bytes of the message area are still supported. It accepts multiple lines (up to 63 characters per line) and concatenates them together. The partial message is displayed followed by a '<' symbol indicating that more text can be entered. Enter a blank line to commit the message.
 
 The following in-line characters will cause the text to be interpreted in several different ways:
 
@@ -207,7 +211,15 @@ The timings can be changed using the "star commands." For example:
 - **\*s100** changes the dot length to 100 ms
 - **\*p3000** changes the inter-message pause to 3000 ms
 
-The command will be transmitted to the slave. Issuing one of these commands will interrupt and restart any broadcast in progress.
+Timing values are specified in whole milliseconds. The default dot duration is 100 ms and the default inter-message pause is 3000 ms.
+
+For new timing settings:
+
+- The dot duration must be positive.
+- The inter-message pause must be at least 10 times the dot duration and no greater than 86,400,000 ms (one day), inclusive.
+- Each proposed change is validated against the other current timing setting. Out-of-range or overflowing values are rejected without changing or saving the settings.
+
+Accepted settings are saved to EEPROM and, in master mode, transmitted to the slave. The slave validates the received value against its own current timing settings. A rejected command on the master is not transmitted. Previously stored, usable legacy timings are retained even if they fall outside the limits for new settings.
 
 ## Slave (receiver) mode
 
