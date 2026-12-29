@@ -14,7 +14,7 @@ The USB serial interface is the existing human-operated message editor and comma
 - **EE-01:** Keep the existing four EEPROM banks and exact stored representation; no migration, new metadata or initialization of valid existing banks.
 - Parse commands and edit text in master and standalone roles. The slave console remains for diagnostics; do not add a slave text-command interface.
 - Service top-level serial input incrementally during normal operation, including marks, gaps, the inter-message pause and manual control. Reuse the same line collector in an exclusive message-entry session.
-- Message entry is rare. The transmitter (master/standalone) may pause all other application activities throughout local message entry until commit or rejection; only the editor and its necessary serial I/O need run. Replacement and validated speed/pause changes may interrupt playback. No timing compensation, saved playback position, concurrent editing/playback machinery or waveform continuity across these rare operations. Slave radio reception remains cooperative.
+- Message entry is rare. The transmitter (master/standalone) may pause all other application activities throughout local message entry until successful commit or reset; only the editor and its necessary serial I/O need run. Replacement and validated speed/pause changes may interrupt playback. No timing compensation, saved playback position, concurrent editing/playback machinery or waveform continuity across these rare operations. Slave radio reception remains cooperative.
 - Rare explicit EEPROM commits remain synchronous. No EEPROM write queue or concurrent servicing design.
 - No serial command directly manipulates GPIO, writes EEPROM or performs RF24 transmission. It requests an action from the application controller. Preserve the one-way radio transport and user-initiated resend policy.
 
@@ -153,13 +153,12 @@ Standalone behavior is identical locally, except no RF requests. The parser does
 
 ### 5.1 State and data
 
-The editor has three logical states, independent of line collection:
+The editor has two logical states, independent of line collection:
 
 | State | Meaning |
 |-------|---------|
 | TOP_LEVEL | Accept commands, top-level blank clear or initial text. |
 | EDITING | Build replacement text in the shared staging buffer. All nonempty lines are literal data, including lines beginning with command introducers. |
-| DISCARD_EDIT | An input error has invalidated a replacement; discard remaining nonempty input through its terminating blank line. Do not interpret suffix lines as commands. |
 
 ```mermaid
 stateDiagram-v2
@@ -167,14 +166,13 @@ stateDiagram-v2
     TOP_LEVEL --> TOP_LEVEL: command / deliberate blank clear
     TOP_LEVEL --> EDITING: first valid text line
     EDITING --> EDITING: append valid nonempty line
-    EDITING --> TOP_LEVEL: blank line / commit
-    TOP_LEVEL --> DISCARD_EDIT: invalid initial text
-    EDITING --> DISCARD_EDIT: invalid line or capacity overflow
-    DISCARD_EDIT --> DISCARD_EDIT: nonempty or invalid line
-    DISCARD_EDIT --> TOP_LEVEL: real blank line / discard complete
+    EDITING --> TOP_LEVEL: blank line with nonempty staging / commit
+    TOP_LEVEL --> EDITING: invalid initial text / report error, empty staging
+    EDITING --> EDITING: invalid line or capacity overflow / clear staging, report error
+    EDITING --> EDITING: blank line with empty staging / prompt
 ```
 
-On first valid text line, request the controller to stop playback and deassert its output (or transition appropriately from manual control); clear the staging length, not the active committed message. Copy/append the complete validated line into staging. A local message update is rare, so the transmitter may pause every other application activity during EDITING and associated DISCARD_EDIT recovery: stop playback/output, cancel any old outgoing message operation, and suspend key polling, radio sends/manual refresh, PWM/status housekeeping and ordinary playback logging. Only serial input and necessary editor feedback run until successful commit or rejection/recovery. There is no requirement to service these suspended activities, hold a waveform phase, buffer missed key transitions or allocate concurrent message copies. Stage text using one shared buffer; in slave mode the same storage is reused by cooperative radio assembly instead.
+On the first message text line, request the controller to stop playback and deassert its output (or transition appropriately from manual control); clear the staging length, not the active committed message. If the line is valid, append it; otherwise report the error and start with empty staging in EDITING. A local message update is rare, so the transmitter may pause every other application activity during EDITING: stop playback/output, cancel any old outgoing message operation, and suspend key polling, radio sends/manual refresh, PWM/status housekeeping and ordinary playback logging. Only serial input and necessary editor feedback run until successful commit or reset. Invalid text restarts entry within the editor. There is no requirement to service these suspended activities, hold a waveform phase, buffer missed key transitions or allocate concurrent message copies. Stage text using one shared buffer; in slave mode the same storage is reused by cooperative radio assembly instead.
 
 Before each append, calculate remaining capacity using bounded lengths, then append the whole line only if it fits. Concatenate with no inserted characters whatsoever. Store an in-RAM NUL after the current staging data for bounded display convenience. Do not copy incoming delimiters, and do not alter case, spaces, modifiers or the originally supplied bytes.
 
@@ -182,13 +180,13 @@ By design the editor may stay open indefinitely while the user types, and the tr
 
 ### 5.2 Commit and failure
 
-A valid blank line in EDITING is the only event that commits the staged text, including at exactly 239 bytes; do not interpret that blank line as a separate clear. Validate the full length/representation, stop/cancel any transmit operation holding the old text, replace the committed text via the store, and save the existing EEPROM representation synchronously. Return the editor to TOP_LEVEL and resume normal application servicing; restart from the beginning if the controller permits, and in master mode request a single new radio message transaction. A further genuine blank line outside editing deliberately clears the message.
+A valid blank line in EDITING with nonempty staging is the only event that commits the staged text, including at exactly 239 bytes; do not interpret that blank line as a separate clear. A blank line with empty staging after an edit error does not commit or clear the previous message; prompt for a new nonempty message and remain in EDITING. Validate the full length/representation, stop/cancel any transmit operation holding the old text, replace the committed text via the store, and save the existing EEPROM representation synchronously. Return the editor to TOP_LEVEL and resume normal application servicing; restart from the beginning if the controller permits, and in master mode request a single new radio message transaction. A further genuine blank line outside editing deliberately clears the message.
 
 The controller owns the commit (and safe output state), not the parser. Stop output before a potentially long message save. No async EEPROM workflow, extra persistent setting or full TX duplicate buffer is needed. Do not continue playing an old cursor into mutable data. A local valid commit need not wait for any receiving device.
 
-For an invalid top-level command, reject only that line; keep the prior message, settings, editor and mode unchanged. For an invalid/overlong text line or a total-message overflow, reject the entire replacement rather than committing a truncated prefix or silently ignoring the invalid suffix. Keep the previous committed message in RAM and EEPROM. Enter DISCARD_EDIT and consume subsequent lines as discarded text until a *genuine* blank line, which ends recovery without clearing the old message. Invalid/discarded nonempty lines and CRLF suffixes cannot masquerade as this terminator.
+For an invalid top-level command, reject only that line; keep the prior message, settings, editor and mode unchanged. For an invalid/overlong text line, a total-message overflow or a full-message validation failure at commit, discard the entire staged replacement, including all previously entered lines, rather than committing or preserving a truncated prefix. Keep the previous committed message in RAM and EEPROM. Consume only the remainder of the offending line through its delimiter (using DISCARD_LINE where needed); the next complete line is accepted as the beginning of a fresh replacement, not discarded or interpreted as a command.
 
-Proposed local error policy: if an edit had already interrupted playback, leave output paused after rejecting the edit, consistent with the failed-radio-message policy. If an invalid first line was rejected before playback had been interrupted, leave the existing output mode alone. A new successful message or explicit `^` resumes normally. No stale ON or partial message is restored automatically. The error and required ordinary blank-line completion should be visible at the console; no additional cancellation syntax.
+Print a clear error and invitation to restart message entry, for example "Invalid message; entry cleared. Enter message from the beginning." Reset staging length to zero and set its first byte to NUL. Remain in EDITING with output OFF. There is no separate discard-edit state, no required blank line to recover, no automatic playback restart, and no additional cancellation syntax. A subsequent valid text message is committed normally on a blank line. An empty line immediately after an error just prompts for text again, rather than erasing the previous committed message.
 
 ### 5.3 Exact capacity and existing edge behavior
 
@@ -196,7 +194,7 @@ The normal writable text length is 239 bytes, plus NUL in the existing 240-byte 
 
 Exactly 239 bytes assembled from valid lines must never be truncated or trigger overflow solely because the terminator follows. A 240th data byte is an over-capacity edit, not an implicit new command. The old code automatically commits when it reaches 239 accumulated bytes, even without a blank line; a further blank line can then clear the just-committed message. This conflicts with the documented blank-line commit workflow.
 
-The v7 requirement is to keep a full 239-byte edit pending indefinitely until a genuine blank line, exactly as for a shorter message. Reaching the limit must not cause an EEPROM write, radio transmission, playback restart or transition to TOP_LEVEL. A blank line then commits the complete 239-byte message once; only a further blank line at TOP_LEVEL clears it. If another nonempty line is submitted before the commit, reject the over-capacity replacement, preserve the previously committed message and recover through DISCARD_EDIT. This deliberately corrects the legacy automatic-commit behavior.
+The v7 requirement is to keep a full 239-byte edit pending indefinitely until a genuine blank line, exactly as for a shorter message. Reaching the limit must not cause an EEPROM write, radio transmission, playback restart or transition to TOP_LEVEL. A blank line then commits the complete 239-byte message once; only a further blank line at TOP_LEVEL clears it. If another nonempty line is submitted before the commit, reject the over-capacity replacement, clear the staging buffer, preserve the previously committed message and prompt for a new entry from the beginning. This deliberately corrects the legacy automatic-commit behavior.
 
 ### 5.4 Examples
 
@@ -210,7 +208,8 @@ The following tables use "blank" for an actual empty line, not an idle period.
 | ^1, ^0, ^ | Enter manual ON, then manual OFF, then resume/synchronize the stored message. |
 | *s00100, *p3000 | Set dot to 100 ms then pause to 3000 ms; send existing absolute settings in master mode. |
 | blank | Deliberate clear, not a no-op. |
-| HELLO, overlong line, ^1, blank | Discard replacement and the suffix ^1, retain previously stored message, finish recovery without clearing it. |
+| HELLO, overlong line, WORLD, blank | Discard HELLO and the invalid line, report the error, begin again with WORLD and commit WORLD. |
+| HELLO, overlong line, blank | Discard the invalid replacement, prompt for new text; retain previous committed message and stay in EDITING. |
 | Invalid top-level ^1extra, then ^0 | Reject the malformed command; process the next complete valid command normally. |
 
 All examples retain their meaning when lines arrive over multiple service calls, several lines arrive in a single burst, or CRLF is split across iterations. No command or text line is processed before its delimiter.
@@ -258,8 +257,8 @@ Feed byte arrays in arbitrary bounded service chunks with injected time and appl
 | Command recognition | Every valid command; command prefixes embedded in text/edit lines; leading/trailing spaces; uppercase timing opcode; missing or extra arguments, malformed booleans and unsupported prefix combinations; next valid command after an invalid one. |
 | Numeric validation | Zero, leading zeros, 1, defaults, UINT32_MAX, UINT32_MAX+1, excessively long digit sequence, nondigit, signs/decimal/fraction/whitespace, largest representable multiplication and practical configured boundaries. Invalid commands have no state/save/TX effect. |
 | Line capacity | 0, 1, 62, 63 and 64+ data bytes, delimiter immediately after full line, overflow suffix with ^1, overlong command, split CRLF after overflow, NUL in command/text. No accidental clear or command execution. |
-| Message entry | Single/multiline concatenation, modifiers and whitespace, blank commit/clear, 238/239 bytes pending without commit until blank line, verify no EEPROM write/TX/restart on reaching 239, successful blank-line commit of all 239 bytes, 240-byte overflow before commit, many lines over multiple iterations, invalid bytes, leading 0xFF, rejected edit/suffix followed by blank and new valid entry. Old committed message survives failure. |
-| State transitions | Edit starts in playback/manual/paused states; exclusive edit may suspend all other transmitter activities; explicit resume, empty stored message, reset mid-edit, key held when editor exits, failed local edit, invalid top-level input, timing/follower setting while paused/manual, same-value setting resend. No automatic exit from manual or resume after failed radio message. |
+| Message entry | Single/multiline concatenation, modifiers and whitespace, blank commit/clear, 238/239 bytes pending without commit until blank line, verify no EEPROM write/TX/restart on reaching 239, successful blank-line commit of all 239 bytes, 240-byte overflow before commit, many lines over multiple iterations, invalid bytes, leading 0xFF, rejected edit discards all staged text, error prompt, next line starts a fresh entry without an intervening blank, blank immediately after error does not clear old text. Old committed message survives failure. |
+| State transitions | Edit starts in playback/manual/paused states; exclusive edit may suspend all other transmitter activities; explicit resume, empty stored message, reset mid-edit, key held when editor exits, failed local edit restarts with empty staging and output OFF, invalid top-level input, timing/follower setting while paused/manual, same-value setting resend. No automatic exit from manual or resume after failed radio message. |
 | Role policy | Standalone has all local operations without RF; master sends each valid operation once, ^ sends unchanged text, boot sends nothing; slave USB is diagnostic only. |
 | Bounded service | Continuous input, long gaps, slow TX writer, coalesced preview, obsolete preview invalidation, event consumption and buffer bounds. No busy-wait, unbounded queue, stale buffer reference or repeated commit. |
 
@@ -269,7 +268,7 @@ For each rejected input, verify unchanged active message, settings and EEPROM, w
 
 1. Test the actual Arduino Serial Monitor at 9600 baud with LF, CR and CRLF and any existing host-side tool using line endings; replay the normal supported v6 workflow verbatim. Verify unterminated commands do not execute, even after a long idle interval.
 2. Enter commands during dot, dash, letter/word gaps, inter-message pause, continuous manual ON/OFF and key-driven test mode. Confirm responsive dispatch and proper logical output state. Measure normal time from a complete valid line to action, independently from any rare EEPROM save.
-3. Enter text slowly by line; send several short lines and blank in a single burst; reach 239 characters and wait before entering a blank line; verify no automatic commit, then commit all 239 characters. Exceed line and message capacity; verify no unintentional clear, no partial message save and recovery via the same blank-line workflow.
+3. Enter text slowly by line; send several short lines and blank in a single burst; reach 239 characters and wait before entering a blank line; verify no automatic commit, then commit all 239 characters. Exceed line and message capacity; verify no unintentional clear, no partial message save and recovery by re-entering the message from the beginning without an intervening blank line.
 4. Exercise the manual key and auxiliary controller during normal serial command entry, and radio transmission while commands arrive. Verify transmitter output stops during a message edit and normal servicing returns on leaving the editor; missed key transitions during editing are acceptable. Verify unchanged GPIO wiring, follower behavior and normal manual refresh. Stress RX and TX UART buffers with playback diagnostics; measure main-loop/radio-service gaps outside exclusive editing.
 5. Test the user-initiated retransmission after a slave loses an incomplete message; the slave remains paused with its stored text intact until a successful new transmission. Verify no slave transmission or automatic retries.
 6. Load each bank from existing EEPROM without erasing it; verify bytes correspond to the previously stored messages and settings. Exercise a valid local commit, deliberate clear and timing/follower setting updates; check exact old EEPROM offsets and changed-byte-only updates.
@@ -279,8 +278,8 @@ For each rejected input, verify unchanged active message, settings and EEPROM, w
 
 This document specifies the recommended incremental parser and editing model without implementing it. Confirm the following before implementation:
 
-1. Confirm the local edit-error output policy (pause if already interrupted, preserve committed data), manual key exit and current-key precedence. Radio reception failure already has its agreed pause-and-retain policy.
-2. Finalize common practical timing limits and measure service budgets, normal UART throughput and diagnostic behavior on hardware.
+1. Confirm manual key exit and current-key precedence. The agreed local edit-error policy clears staged text, reports the error and restarts message entry with output OFF; radio reception failure retains the committed message and pauses output.
+2. Finalize the accepted `*s` and `*p` value ranges, using the same timing validator for serial commands, received settings and EEPROM loading. Check positive values and arithmetic representability, and decide whether any additional practical minimum or maximum is needed based on measured timing accuracy. Measure service budgets, normal UART throughput and diagnostic behavior on hardware.
 
 Suggested implementation order after approval: deterministic line collector and tests; grammar and numeric validation; editor and bounded recovery; application command dispatch and persistence/transmission integration; bounded diagnostic writer and hardware verification. Keep the stages independently reviewable.
 
