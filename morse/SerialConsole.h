@@ -9,6 +9,8 @@ public:
   void begin();
   // Ignore the optional LF after a CR, without waiting for another byte.
   bool available();
+  // Apply follower commands in place; leave other input for the main loop.
+  bool playbackInterrupted();
 
   void showSettings();
   void showInstructions();

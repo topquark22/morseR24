@@ -204,7 +204,7 @@ The following commands allow control of data output to pin D7. This is initially
 - **>0** turns output follower off
 - **>1** turns output follower on
 
-This setting is persisted in the EEPROM and will persist over a device reset.
+This setting is persisted in the EEPROM and will persist over a device reset. Changing it does not restart the message on either device.
 
 ### Change timings
 

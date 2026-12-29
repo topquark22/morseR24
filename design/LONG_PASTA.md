@@ -38,4 +38,6 @@ LP-04 is partially resolved: `SerialConsole` now owns line collection, command p
 | LP-08 | The legacy role headers include `morse.h`, which in turn includes both role headers. Both also declare the shared RF24 object; `morse_xmit.h` declares `clearCommBuffer()` with no argument although its implementation requires a token. These circular dependencies and a stale declaration obscure ownership. | Steps 2.8–2.9 |
 | LP-09 | Shared setting application functions in `morse.cpp` perform both persistence and console feedback or follower-output application. Serial and receiver dispatch still call these free functions directly, rather than submitting validated setting actions to a common mode controller. | Step 2.9 |
 
+Follower commands and packets are now serviced at character boundaries without abandoning the current playback pass. This removes their unnecessary restart but retains the role-specific servicing dependency (LP-06); other input still interrupts the blocking pass. Non-follower radio packets detected during playback are retained in the existing communication buffer for the receiver loop.
+
 The console still waits for complete lines and emits diagnostics synchronously; Phase 3.4 will make ordinary input and diagnostic output cooperative. LP-05 and LP-07 remain open.

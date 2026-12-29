@@ -73,10 +73,35 @@ void receiveMessage() {
   playbackEngine.setEnabled(true);
 }
 
-void loop_RECV() {
-  if (radio.available()) {
+static bool packetPending = false;
+
+static void receiveFollower() {
+  if (!setFollow(decodeInteger())) {
+    serialConsole.println(F("Invalid follower packet value"));
+    outputController.setErrorIndicator(true);
+  }
+}
+
+bool radioPlaybackInterrupted() {
+  while (!packetPending && radio.available()) {
+    radio.read(commBuffer, COMM_BUFFER_SIZE);
+    if (commBuffer[0] != TOKEN_FOLLOWER) {
+      packetPending = true;
+      break;
+    }
     outputController.setErrorIndicator(false);
-    radio.read(commBuffer, COMM_BUFFER_SIZE); // Read data from the nRF24L01
+    receiveFollower();
+  }
+  return packetPending;
+}
+
+void loop_RECV() {
+  if (packetPending || radio.available()) {
+    outputController.setErrorIndicator(false);
+    if (!packetPending) {
+      radio.read(commBuffer, COMM_BUFFER_SIZE); // Read data from the nRF24L01
+    }
+    packetPending = false;
     switch (commBuffer[0]) {
       case TOKEN_MESSAGE: {
         receiveMessage();
@@ -106,12 +131,7 @@ void loop_RECV() {
         break;
       }
       case TOKEN_FOLLOWER: { // follower control command received
-        uint32_t value = decodeInteger();
-        if (!setFollow(value)) {
-          serialConsole.println(F("Invalid follower packet value"));
-          outputController.setErrorIndicator(true);
-          break;
-        }
+        receiveFollower();
         break;
       }
       default: { // invalid token in commBuffer[0]

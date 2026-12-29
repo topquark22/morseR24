@@ -21,6 +21,16 @@ bool SerialConsole::available() {
   return true;
 }
 
+bool SerialConsole::playbackInterrupted() {
+  while (available()) {
+    if (Serial.peek() != '>') {
+      return true;
+    }
+    processInput();
+  }
+  return false;
+}
+
 // Blocking collection of one complete line. Keep at most 63 data bytes,
 // discard any suffix through its delimiter, and distinguish truncation
 // from invalid data.

@@ -28,11 +28,11 @@ void PlaybackEngine::playMessage() {
 
     if (!configuration.transmitMode()) {
       // recv mode
-      if (configuration.radioEnabled() && radio.available()) {
+      if (configuration.radioEnabled() && radioPlaybackInterrupted()) {
         // abort display when new message comes in
         break;
       }
-    } else if (serialConsole.available()) {
+    } else if (serialConsole.playbackInterrupted()) {
       // abort display to allow entry of new message
       break;
     }
