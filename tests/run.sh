@@ -31,7 +31,7 @@ for config in pwm no-pwm uno; do
   mkdir -p "$out"
   objs=()
   for src in "$root"/morse/*.cpp "$root/morse/morse.ino" \
-      "$gpio/src/impl/dejitter.cpp" "$root/tests/mock/mock_extra.cpp"; do
+      "$gpio/src/impl/dejitter.cpp" "$gpio/src/impl/debounce.cpp" "$root/tests/mock/mock_extra.cpp"; do
     obj="$out/$(basename "$src").o"
     "$cxx" "${common[@]}" "${extra[@]}" -x c++ -c "$src" -o "$obj"
     objs+=("$obj")

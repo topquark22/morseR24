@@ -14,7 +14,7 @@ Arduino Uno will work, but lacks support for PWM output.
 
 Install the RF24 library from TMRh20,Avamander version 1.4.7 or greater.
 
-Install [GPIOUtils](https://github.com/topquark22/GPIOUtils) version 2.4.4 or greater for PWM-enabled builds.
+Install [GPIOUtils](https://github.com/topquark22/GPIOUtils) version 2.4.4 or greater.
 
 The host-side [regression test harness](tests/README.md) can be run without Arduino hardware.
 
@@ -80,7 +80,7 @@ If using PWM, connect A7 to a voltage divider. Unlike other settings, the pulse 
 
 Connect pin D6 to ground via a normally-open pushbutton switch.
 
-(Recommended:) Also connect D6 to ground via a 100nF (0.1 µF) ceramic capacitor. Together with the Arduino's internal pullup resistor and Schmitt-trigger input feature, this will provide 10ms-resolution debouncing of the switch.
+(Recommended:) Also connect D6 to ground via a 100nF (0.1 µF) ceramic capacitor. This provides hardware debouncing together with the Arduino's internal pullup resistor and Schmitt-trigger input feature. While keying, GPIOUtils also debounces subsequent key transitions in software (5 ms).
 
 ### Indicator LED
 

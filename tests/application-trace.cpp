@@ -84,7 +84,7 @@ int main(int argc,char**argv) {
     loop();record("gate");loop();record("playback");
     // A held key exits on a pending serial command and waits out the pause (legacy).
     pinInputs[Configuration::PIN_BUTTON_]=LOW;
-    serialAvailableHook=[] {if(!delays.empty()&&delays.back()==10){queue("^0\n");serialAvailableHook=nullptr;}};
+    serialAvailableHook=[] {if(outputController.logicalSignal()){queue("^0\n");serialAvailableHook=nullptr;}};
     playbackEngine.playMessage();record("nested key");
     pinInputs[Configuration::PIN_BUTTON_]=HIGH;loop();record("manual off");
   } else {

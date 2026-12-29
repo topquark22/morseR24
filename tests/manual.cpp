@@ -26,18 +26,26 @@ using Role=C::Role;
 using Packet=RF24::Packet;
 static std::vector<int> levels;
 static size_t nextLevel;
+static unsigned levelMs;
 static size_t nCases=0;
 static std::vector<int> changes;
 static void hook() {
-  assert(nextLevel<levels.size());
-  assert(delays.size()==nextLevel+1&&delays.back()==10);
-  assert(outputController.logicalSignal()==(levels[nextLevel]==LOW));
-  assert(pinWrites[C::PIN_OUT_]==levels[nextLevel]);
+  assert(nextLevel<levels.size()&&delays.empty());
+  // The initial level is sampled immediately; subsequent changes require
+  // five milliseconds of stable input, with no deliberate polling delay.
+  const bool settled=nextLevel==0||levelMs>=5;
+  const int expected=settled?levels[nextLevel]:levels[nextLevel-1];
+  assert(outputController.logicalSignal()==(expected==LOW));
+  assert(pinWrites[C::PIN_OUT_]==expected);
   assert(pinWrites[C::PIN_OUT2]==(outputController.logicalSignal()&&messageStore.followerEnabled()));
-  if(++nextLevel==levels.size()) {
-    Serial.rx.push_back('x');
-    serialAvailableHook=nullptr;
-  } else pinInputs[C::PIN_BUTTON_]=levels[nextLevel];
+  if(settled) {
+    levelMs=0;
+    if(++nextLevel==levels.size()) {
+      Serial.rx.push_back('x');
+      serialAvailableHook=nullptr;
+    } else pinInputs[C::PIN_BUTTON_]=levels[nextLevel];
+  } else ++levelMs;
+  ++mockMillis;
 }
 static void field(int offset,uint32_t value) {
   for(int i=0;i<4;i++) EEPROM.data[offset+i]=(value>>(8*i))&255;
@@ -59,7 +67,7 @@ static void checkKeySequence(Role role,bool follower,std::vector<int> sequence) 
   // A queued receive is deliberately untouched by the legacy blocking key loop.
   radio.rx.push_back(Packet{});
   auto avail=radio.availabilityChecks,reads=radio.reads;
-  levels=sequence;nextLevel=0;pinInputs[C::PIN_BUTTON_]=levels[0];
+  levels=sequence;nextLevel=0;levelMs=0;mockMillis=UINT32_MAX-2;pinInputs[C::PIN_BUTTON_]=levels[0];
   serialAvailableHook=hook;
   // Outgoing manual state must be reflected on the physical output first.
   radioWriteHook=[]{
@@ -83,9 +91,30 @@ static void checkKeySequence(Role role,bool follower,std::vector<int> sequence) 
   for(auto e:gpioEvents) if(std::get<1>(e)==C::PIN_OUT_) writes++;
   assert(writes==changes.size());
   assert(outputController.logicalSignal()==(sequence.back()==LOW));
-  assert(gpioReads.size()==sequence.size());
+  assert(gpioReads.size()==2+6*(sequence.size()-1));
   for(int p:gpioReads) assert(p==C::PIN_BUTTON_);
-  for(auto d:delays) assert(d==10);
+  assert(delays.empty());
+  ++nCases;
+}
+static unsigned bounceTicks;
+static void bounceHook() {
+  assert(!outputController.logicalSignal()&&delays.empty());
+  if(bounceTicks==0) pinInputs[C::PIN_BUTTON_]=LOW;
+  if(bounceTicks==2) pinInputs[C::PIN_BUTTON_]=HIGH;
+  if(bounceTicks++==8) {
+    Serial.rx.push_back('x');
+    serialAvailableHook=nullptr;
+  }
+  ++mockMillis;
+}
+static void rejectBounce() {
+  fixture(Role::MASTER,true);
+  bounceTicks=0;mockMillis=UINT32_MAX-1;
+  serialAvailableHook=bounceHook;
+  run();
+  assert(!outputController.logicalSignal()&&delays.empty());
+  assert(radio.tx.size()==1&&radio.tx[0][4]==0);
+  assert(Serial.rx.size()==1&&EEPROM.updates.empty());
   ++nCases;
 }
 static void command(const std::string& text) {
@@ -128,7 +157,7 @@ static void legacyNesting() {
   fixture(Role::MASTER,true);
   pinInputs[C::PIN_BUTTON_]=LOW;
   serialAvailableHook=[]{
-    if(delays.size()==1&&delays.back()==10) {
+    if(outputController.logicalSignal()) {
       Serial.rx={'^','0','\n'};
       serialAvailableHook=nullptr;
     }
@@ -136,7 +165,7 @@ static void legacyNesting() {
   playbackEngine.playMessage();
   // Legacy behavior, intentionally deferred: a serial OFF command waits through P
   // when the nested keying loop exits with the last signal state ON.
-  assert(delays==std::vector<uint32_t>({10,3000}));
+  assert(delays==std::vector<uint32_t>({3000}));
   assert(outputController.logicalSignal()&&Serial.rx.size()==3);
   pinInputs[C::PIN_BUTTON_]=HIGH;
   application.service(); assert(Serial.rx.empty()&&!outputController.logicalSignal()&&!playbackEngine.enabled());
@@ -157,7 +186,7 @@ int main() {
   gpioEvents.clear();beginManual();
   assert((gpioEvents==std::vector<std::tuple<char,int,int>>({{'M',C::PIN_BUTTON_,INPUT_PULLUP}})));
   pinInputs[C::PIN_BUTTON_]=LOW;assert(pressed());pinInputs[C::PIN_BUTTON_]=HIGH;assert(!pressed());
-  // Exhaustive short key patterns, with immediate serial exit after the last sample.
+  // Exhaustive debounced key patterns, with immediate serial exit after the last stable level.
   for(Role role:{Role::MASTER,Role::STANDALONE,Role::SLAVE})for(bool follower:{false,true}) {
     for(unsigned len=1;len<=6;len++) for(unsigned mask=0;mask<(1U<<len);mask++) {
       std::vector<int> seq;
@@ -165,6 +194,6 @@ int main() {
       checkKeySequence(role,follower,seq);
     }
   }
-  checkCommands(Role::MASTER);checkCommands(Role::STANDALONE);remote();legacyNesting();
-  std::cout<<nCases<<" blocking-key, serial and remote manual cases passed (including legacy deferred quirks)\n";
+  rejectBounce();checkCommands(Role::MASTER);checkCommands(Role::STANDALONE);remote();legacyNesting();
+  std::cout<<nCases<<" debounced key, serial and remote manual cases passed (including legacy deferred quirks)\n";
 }
