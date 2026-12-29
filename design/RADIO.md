@@ -206,7 +206,7 @@ Serialize rare message/setting operations in the transmitter. A setting request 
 
 ### 5.3 Remote manual state and timeout
 
-Agreed remote manual-control timeout: one minute (60,000 ms). The proposed refresh interval remains 100 ms, subject to hardware measurements. Send MANUAL_SET once, promptly on each deliberate state change; periodic MANUAL_REFRESH carries an absolute state and a fresh sequence. This refresh is for current manual output state, not automatic retransmission of messages or settings. An accepted OFF or OFF refresh turns the remote output OFF immediately; if OFF is lost and no further eligible ON update arrives, force it OFF one minute after the last accepted ON update. Old duplicates or unrelated packets do not reset the timeout. This applies equally to remote ON originating from `^1` or manual keying.
+Agreed remote manual-control timeout: one minute (60,000 ms). The agreed initial refresh interval is 100 ms, subject to adjustment if hardware testing reveals a need. Send MANUAL_SET once, promptly on each deliberate state change; periodic MANUAL_REFRESH carries an absolute state and a fresh sequence. This refresh is for current manual output state, not automatic retransmission of messages or settings. An accepted OFF or OFF refresh turns the remote output OFF immediately; if OFF is lost and no further eligible ON update arrives, force it OFF one minute after the last accepted ON update. Old duplicates or unrelated packets do not reset the timeout. This applies equally to remote ON originating from `^1` or manual keying.
 
 Slave behavior:
 
@@ -259,13 +259,13 @@ Use GPIOUtils `SoftWatchdog` for relevant active receive and remote manual-contr
 | Normal radio-service interval | Target ≤ 2 ms (parent architecture); measure actual worst case |
 | Frame TX completion deadline | 20 ms after admission |
 | Inter-frame start spacing in a message | 10 ms, subject to completion and FIFO readiness |
-| Manual refresh interval | 100 ms (proposed) |
+| Manual refresh interval | 100 ms (agreed starting value) |
 | Remote manual-control timeout | 60,000 ms (one minute, agreed) |
 | Manual SESSION refresh | At most once per 100 ms refresh cycle (one announcement before refresh; measure and simplify if unnecessary) |
 | Receive inactivity timeout | 1000 ms since BEGIN or last newly accepted fragment |
 | Link reinitialization retry backoff | 1000 ms initially, bounded attempt per due service |
 
-Except for the agreed one-minute remote manual-control timeout, these are proposed starting values, not demonstrated bounds. A maximum transmission has one SESSION, BEGIN, twelve DATA frames and END (15 frames). Normal 10 ms pacing is not proof against every stall, so completeness/CRC and FIFO service are also required. The slave's synchronous save occurs after the final frame; no sender wait for persistence is required. A lost or missing packet must not cause continuous blocking. A failed transmission is retried only on a new user command.
+The one-minute remote manual-control timeout is an agreed requirement. The 100 ms manual refresh and normal radio-service target of at most 2 ms are agreed starting values for hardware testing; other timing values are proposed starting values. These are not demonstrated bounds. A maximum transmission has one SESSION, BEGIN, twelve DATA frames and END (15 frames). Normal 10 ms pacing is not proof against every stall, so completeness/CRC and FIFO service are also required. The slave's synchronous save occurs after the final frame; no sender wait for persistence is required. A lost or missing packet must not cause continuous blocking. A failed transmission is retried only on a new user command.
 
 Manual preemption is independent of frame pacing. If a frame is already in flight, bound its completion/abort time; a newer manual OFF may wait for that short hardware operation but not the entire message.
 
@@ -304,7 +304,7 @@ This is a proposed wire protocol, not implemented firmware. Review these choices
 
 1. Fixed 32-byte frame, little-endian fields, 21 data bytes per fragment, whole-message CRC and 240-byte legacy synchronization handling.
 2. Volatile session tag generation/recovery and bounded sequence history, without adding EEPROM state or claiming cross-reset replay protection.
-3. Refresh interval, OFF-gated recovery after the agreed one-minute remote manual-control timeout and local slave key priority; confirm with actual key/auxiliary use. The agreed ^ resume policy uses the master's full configured P before synchronization, without a second pause on the slave. Preserve independent settings commands unless a settings snapshot on ^ is explicitly approved.
+3. The 100 ms refresh interval is agreed as a starting value, subject to hardware testing. Confirm OFF-gated recovery after the agreed one-minute remote manual-control timeout and local slave key priority with actual key/auxiliary use. The agreed ^ resume policy uses the master's full configured P before synchronization, without a second pause on the slave. Preserve independent settings commands unless a settings snapshot on ^ is explicitly approved.
 4. Initial link/receive timings and RAM budget. Measure on hardware before treating the numbers as release limits. The single unidirectional protocol, absence of acknowledgments and user-initiated retry policy are requirements, not open delivery-profile decisions.
 
 Suggested implementation sequence after approval: codec/frame validation and deterministic transaction tests; async RF24 link service on the minimum library version; one-way transfer and fault injection; remote manual-control timeout; serial/controller integration and physical hardware verification. Keep each stage separately reviewable.
