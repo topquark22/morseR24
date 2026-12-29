@@ -25,9 +25,15 @@ void setup() {
   // pushbutton
   pinMode(PIN_BUTTON_, INPUT_PULLUP);
 
-  // wire to GND to disable radio
+  // configuration jumpers
   pinMode(PIN_DISABLE_, INPUT_PULLUP);
-  radioEnabled = digitalRead(PIN_DISABLE_);
+  pinMode(PIN_XRMODE, INPUT_PULLUP);
+  pinMode(PIN_ID1, INPUT_PULLUP);
+  pinMode(PIN_ID2, INPUT_PULLUP);
+  pinMode(PIN_CH10, INPUT_PULLUP);
+  pinMode(PIN_CH20, INPUT_PULLUP);
+  pinMode(PIN_PWR2, INPUT_PULLUP);
+  pinMode(PIN_PWR1, INPUT_PULLUP);
   
   // Indicator LEDs
   pinMode(PIN_RED, OUTPUT); // Red (error condition)
@@ -39,12 +45,37 @@ void setup() {
   digitalWrite(PIN_OUT_, HIGH);
   digitalWrite(PIN_OUT2, LOW);
 
-  // device ID jumpers
-  pinMode(PIN_ID1, INPUT_PULLUP);
-  pinMode(PIN_ID2, INPUT_PULLUP);
-  
-  pinMode(PIN_XRMODE, INPUT_PULLUP);
+  radioEnabled = digitalRead(PIN_DISABLE_);
   transmitMode = digitalRead(PIN_XRMODE);
+
+  if (!radioEnabled && !transmitMode) {
+    Serial.println(F("Unsupported configuration: slave mode with radio disabled"));
+    errExit();
+  }
+
+  msgBankId =  2 * !digitalRead(PIN_ID2) + !digitalRead(PIN_ID1);
+  msgBankAddr = MSG_BANK_SIZE * msgBankId;
+
+  int channel = 0;
+  uint64_t deviceID = 0;
+  rf24_pa_dbm_e power = RF24_PA_MIN;
+  if (radioEnabled) {
+    if (CHANNEL_BASE < 0 || CHANNEL_BASE > 125) {
+      Serial.println(F("Invalid radio channel base"));
+      errExit();
+    }
+    channel = (int) CHANNEL_BASE + 10 * digitalRead(PIN_CH10) + 20 * digitalRead(PIN_CH20);
+    if (channel > 125) {
+      Serial.println(F("Invalid radio channel"));
+      errExit();
+    }
+    if (DEVICE_ID_BASE > 0xFFFFFFFFFFULL - msgBankId) {
+      Serial.println(F("Invalid radio device ID"));
+      errExit();
+    }
+    deviceID = DEVICE_ID_BASE + msgBankId;
+    power = (rf24_pa_dbm_e) (2 * digitalRead(PIN_PWR2) + digitalRead(PIN_PWR1));
+  }
   
 #ifdef _MORSER24_USE_PWM
   pinMode(PIN_PWM, INPUT);
@@ -55,48 +86,32 @@ void setup() {
   }
 #endif
 
-  // channel jumpers
-  pinMode(PIN_CH10, INPUT_PULLUP);
-  pinMode(PIN_CH20, INPUT_PULLUP);
-
-    // device ID jumpers
-  pinMode(PIN_ID1, INPUT_PULLUP);
-  pinMode(PIN_ID2, INPUT_PULLUP);
-  msgBankId =  2 * !digitalRead(PIN_ID2) + !digitalRead(PIN_ID1);
-  msgBankAddr = MSG_BANK_SIZE * msgBankId;
-
   prepareDevice();
   
-  -Serial.print(F("DMessage bank #"));
--  Serial.println(msgBankId);
+  Serial.print(F("Message bank #"));
+  Serial.println(msgBankId);
 
   readSpeedFromEEPROM();
   readPauseFromEEPROM();
   readFollowFromEEPROM();
   readMessageFromEEPROM();
 
-// power level jumpers
-  pinMode(PIN_PWR2, INPUT_PULLUP);
-  pinMode(PIN_PWR1, INPUT_PULLUP);
-  
   if (radioEnabled) {
-    uint64_t deviceID = DEVICE_ID_BASE + msgBankId;
-  rf24_pa_dbm_e power = (rf24_pa_dbm_e) (2 * digitalRead(PIN_PWR2) + digitalRead(PIN_PWR1));
-    setupRadio(deviceID, power);
+    setupRadio(deviceID, power, channel);
   } else {
     Serial.println(F("Radio disabled"));
   }
 
   showSettings();
   if (transmitMode) {
-    Serial.println(F("Configured as master\n"));
+    if (radioEnabled) {
+      Serial.println(F("Configured as master\n"));
+    } else {
+      Serial.println(F("Configured as standalone\n"));
+    }
     showInstructions();
   } else {
     Serial.println(F("Configured as slave\n"));
-    if (!radioEnabled) {
-      Serial.println(F("Unsupported configuration"));
-      errExit();
-    }
   }
 }
 

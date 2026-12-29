@@ -70,7 +70,7 @@ void setErrorIndicator(bool status) {
   digitalWrite(PIN_OUT2, status);
 }
 
-void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power) {
+void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
 
   Serial.print(F("Radio starting as device ID 0x"));
   Serial.println((uint32_t) deviceID, HEX);
@@ -79,8 +79,6 @@ void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power) {
 
   Serial.print(F("Power set to ")); Serial.println(power);
 
-  int channel = CHANNEL_BASE + 10 * digitalRead(PIN_CH10) + 20 * digitalRead(PIN_CH20);
-  
   Serial.print(F("Channel set to "));
   Serial.println(channel);
 

@@ -39,7 +39,7 @@ const PROGMEM int PIN_PWR1 = A1;
 #ifndef MORSER24_RADIO_CHANNEL_BASE
   #define MORSER24_RADIO_CHANNEL_BASE 40
 #endif
-const int CHANNEL_BASE = MORSER24_RADIO_CHANNEL_BASE;
+const int64_t CHANNEL_BASE = MORSER24_RADIO_CHANNEL_BASE;
 const PROGMEM int PIN_CH10 = A2; // if not wired low, add 10 to CHANNEL_BASE
 const PROGMEM int PIN_CH20 = A3; // if not wired low, add 20 to CHANNEL_BASE
 
@@ -131,7 +131,7 @@ void clearMessage();
 
 void prepareDevice();
 
-void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power);
+void setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel);
 
 void printMessage();
 
