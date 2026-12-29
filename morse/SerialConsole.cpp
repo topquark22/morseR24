@@ -211,10 +211,16 @@ void SerialConsole::editMessage(LineResult result) {
     const uint8_t remaining = MessageStore::MAX_SERIAL_LENGTH - messageStore.stagedLength();
     const uint8_t count = lineLength_ > remaining ? remaining : lineLength_;
     if (result == LineResult::COMPLETE && lineLength_ == 0) {
-      if (messageStore.stagedLength() > 0 && messageStore.commitStaged()) {
+      if (messageStore.stagedLength() == 0) {
+        Serial.println(F("-- Message cleared"));
+        messageStore.clearMessage();
         break;
       }
-      Serial.println(F("-- Enter a nonempty message"));
+      if (messageStore.commitStaged()) {
+        break;
+      }
+      messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
+      Serial.println(F("Invalid message; entry cleared. Enter message from the beginning."));
     } else if (remaining == 0) {
       Serial.println(F("-- Maximum message size reached; input ignored. Blank line commits message"));
     } else if (result == LineResult::INVALID || !messageStore.appendStaged(line_, count)) {
