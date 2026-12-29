@@ -8,7 +8,7 @@ Parent design: [V7.md](V7.md). Related designs: [PLAYBACK.md](PLAYBACK.md), [RAD
 
 - Preserve HW-01: existing supported circuits, pin assignments, active levels, jumpers, optional PWM adjustment, code key, LEDs, follower and auxiliary controller. No wiring changes.
 - Preserve SER-01: existing `^0`, `^1`, `^`, `>0` and `>1` commands; no new commands or mandatory configuration. Retain the key-driven test mode without its blocking loop.
-- Preserve EE-01: only the existing follower setting is persisted by this subsystem, in its existing field. No persistence of manual ownership, temporary overrides, output levels, PWM duty, faults or timers.
+- Preserve EE-01: only the existing follower setting is persisted by this subsystem, in its existing field. No persistence of manual ownership, output levels, PWM duty, faults or timers.
 - Service the key, output, radio and serial cooperatively during ordinary playback and manual operation. Rare message entry, message changes, timing changes and synchronous EEPROM saves have the exceptions defined in V7.md and SERIAL.md.
 - Keep the logical signal independent of physical PWM, follower enable and status indications. Do not let the playback engine, radio receiver, command parser or status timer write output GPIO independently.
 
@@ -33,7 +33,7 @@ Preserve the following useful behavior:
 
 - D3 is the inverse of the logical signal, **not** a complementary high-frequency PWM output. D7 is digital, never PWM.
 - A code-key press enters latched manual/test mode; releasing the key turns the signal OFF but does not resume the message. Subsequent presses/releases produce the manual waveform.
-- Key-driven test mode temporarily enables the local follower so that the user can monitor manual keying audibly, even from a different room. This is separate from the stored follower setting and is not sent as a FOLLOWER command.
+- Manual-key monitoring uses the configured follower setting, just like other output modes. A user who wants to monitor keying audibly from another room must first enable the follower with `>1`. Unlike the existing test routine, v7 does not force the follower on in manual key mode.
 - Explicit serial manual ON/OFF leaves the message stored. A deliberate resume restarts it from the beginning, including synchronizing the slave in master mode.
 - The slave independently plays its stored message in normal mode. Absence of a master is not in itself an error or a playback timeout.
 
@@ -91,7 +91,7 @@ Logical operations, not final method signatures:
 |-----------|--------|
 | Initialize outputs | Establish OFF and inactive status before enabling output directions. |
 | Apply logical state | Drive the current selected signal; update all dependent pins from one authoritative value. |
-| Set configured follower / local test override | Recompute effective D7 immediately without changing the playback cursor or primary signal. |
+| Set configured follower | Recompute effective D7 immediately without changing the playback cursor or primary signal. |
 | Service duty | Update sampled duty; if the logical signal is ON, apply new D5 duty immediately. |
 | Set/clear status reason; service pattern | Recompute D2 and D7 according to section 5. |
 | Force OFF | Inhibit the selected signal immediately. The application also cancels/invalidate its old ownership and pending requests, preventing later reassertion. |
@@ -102,16 +102,16 @@ Only the application calls ownership-changing operations. The Output Controller 
 
 ### 4.1 Mapping
 
-Let S be the selected logical signal (0 or 1), Q the current duty (0–255), F the configured follower and K the transient local-key follower override. Let E = F or K.
+Let S be the selected logical signal (0 or 1), Q the current duty (0–255), and F the configured follower.
 
 | S | D5 (PWM build) | D5 (digital build) | D3 | D7 without error override |
 |---|----------------|--------------------|----|---------------------------|
 | 0 | 0 (LOW) | LOW | HIGH | LOW |
-| 1 | Q | HIGH | LOW | HIGH if E, otherwise LOW |
+| 1 | Q | HIGH | LOW | HIGH if F, otherwise LOW |
 
 D2 does not depend on S. Status arbitration for D7 is an additional rule, not another signal owner. With Q = 0 and S = 1, D5 is physically LOW but D3 is LOW and an enabled D7 is HIGH; neither D3 nor D7 is derived from the duty or the instantaneous voltage on D5. Do not turn an ON request into an OFF mode merely because the duty adjustment is zero.
 
-Keep the last applied physical values to avoid redundant writes. Resolve all dependent outputs on every relevant change (S, Q, F, K or status), not just on a playback edge. Initialize the cache as unknown so startup writes are not skipped. On deassertion, explicitly disable PWM on D5 using the appropriate core API (`analogWrite(D5, 0)` in a PWM build); D3 then goes HIGH. On assertion, set the inverse LOW before driving D5 HIGH/PWM. The writes need not be simultaneous, but they must occur within the bounded application step, not on separate timer ticks. Verify actual transition behavior with the Arduino core; do not reprogram timers or add an interrupt waveform generator.
+Keep the last applied physical values to avoid redundant writes. Resolve all dependent outputs on every relevant change (S, Q, F or status), not just on a playback edge. Initialize the cache as unknown so startup writes are not skipped. On deassertion, explicitly disable PWM on D5 using the appropriate core API (`analogWrite(D5, 0)` in a PWM build); D3 then goes HIGH. On assertion, set the inverse LOW before driving D5 HIGH/PWM. The writes need not be simultaneous, but they must occur within the bounded application step, not on separate timer ticks. Verify actual transition behavior with the Arduino core; do not reprogram timers or add an interrupt waveform generator.
 
 ### 4.2 PWM conditioning
 
@@ -131,9 +131,9 @@ These initial filtering/period values are tuning parameters, not requirements to
 
 F is the existing EEPROM-backed boolean, default false on an unused bank. Read it without rewriting the bank. `>0` / `>1` and valid radio FOLLOWER operations update F, reconcile D7 immediately and persist the existing four-byte field (changed bytes only). A master sends the new absolute setting once as before. Do not restart playback or exit manual merely because F changed.
 
-K is true only during local key-driven test mode (including releases while it remains latched). This preserves the convenient test monitor without the old permanent RAM side effect. It is false in serial/remote manual modes and is cleared immediately when local test ownership ends. A slave receiving FOLLOWER while locally keying still honors K until test exit, then restores the latest F. Neither K nor remote manual ownership creates a FOLLOWER transmission or EEPROM write.
+Use F consistently in playback, local key, serial manual and remote manual modes. Entering or leaving manual mode does not change F, send a FOLLOWER transmission or write the follower setting to EEPROM. A valid follower setting change takes effect immediately, including during local key operation.
 
-If an error pattern is designated to drive D7, its current level overrides the follower for the entire active pattern, including its LOW phase. When the error clears, recalculate D7 from the *current* S, F and K; never restore a saved obsolete pin value. When no D7 error override is active, D7 = S and E. Startup/ordinary invalid-character blinks on D2 do not interrupt the D7 follower.
+If an error pattern is designated to drive D7, its current level overrides the follower for the entire active pattern, including its LOW phase. When the error clears, recalculate D7 from the *current* S and F; never restore a saved obsolete pin value. When no D7 error override is active, D7 = S and F. Startup/ordinary invalid-character blinks on D2 do not interrupt the D7 follower.
 
 ### 5.2 Status patterns
 
@@ -161,7 +161,7 @@ Implement the finite/repeating blink using GPIOUtils `PulseGenerator` (logical s
 Use one GPIOUtils `Debounce` instance for D6 with explicit INPUT_PULLUP and an initially proposed 5 ms software debounce (validate with the existing optional capacitor and auxiliary controller). It is the only object configuring/reading this digital input. Call `begin()` early in setup; it initializes the stable level from the pin. Use that level for startup-held key detection; do not wait for a synthetic falling edge. Call `read()` once per normal service and consume `fell()` (press) / `rose()` (release) immediately; another read resets the edge flags. The debounced level HIGH means released, LOW means pressed.
 
 - A stable press outside deliberate inhibition enters LOCAL_KEY immediately, cancels playback/guard or supersedes the older mode/transfer, and asserts the logical signal. No extra long-press detection, polling delay, double press or wait for completion of the old character.
-- In LOCAL_KEY, every stable key transition updates S. A release deasserts immediately after debounce but retains LOCAL_KEY (and temporary follower), including long periods of silence. Do not restart playback on release.
+- In LOCAL_KEY, every stable key transition updates S. A release deasserts immediately after debounce but retains LOCAL_KEY, including long periods of silence. Do not restart playback on release.
 - In master mode, entering LOCAL_KEY or each subsequent state change submits the current absolute manual state. Standalone changes locally only. Slave local key control never causes radio transmission.
 - A key held at startup enters LOCAL_KEY as soon as the device is configured and able to drive output. Sample D6 as early as possible, latch startup manual-mode intent and reinitialize the debouncer from the actual pin when normal service begins. If the key was held when Debounce first began but is released before normal servicing, retain the startup manual-mode selection with S=0 rather than replaying a stale ON. If the bootloader never exposes the initial low level to the sketch, the first stable press during normal operation still enters LOCAL_KEY. No guarantee of sampling a pulse entirely within reset/bootloader time.
 
@@ -173,7 +173,7 @@ No manual-mode EEPROM state is necessary. Retain the auxiliary controller's rese
 |-----------------------------|--------------------------|
 | Valid `^0` | Cancel playback/guard, take LOCAL_SERIAL ownership with S=0. |
 | Valid `^1` | Cancel playback/guard, take LOCAL_SERIAL ownership with S=1. |
-| First received USB byte while LOCAL_KEY | Release key ownership, clear K, turn output OFF, enter PAUSED, and feed that byte to the ordinary line collector (SERIAL.md). |
+| First received USB byte while LOCAL_KEY | Release key ownership, turn output OFF, enter PAUSED, and feed that byte to the ordinary line collector (SERIAL.md). |
 | First received USB byte while LOCAL_SERIAL | No mode effect until a complete valid action is parsed. |
 | Valid `^` | Release manual ownership, turn output OFF, resume from the committed message's beginning after the proposed guard (section 6.3). |
 | New message entry / explicit top-level clear | Leave manual ownership; stop output; begin exclusive edit or clear. Resume only on valid commit, idle if empty. |
@@ -261,9 +261,9 @@ Use a mock clock, GPIO trace and synthetic application events. Test the output m
 
 | Area | Cases |
 |------|-------|
-| Output mapping | All logical states, digital/PWM builds, Q=0/1/127/254/255, F and K combinations; D3 logical inverse and D7 digital; OFF cancels D5 PWM; no extra edge from redundant service. |
+| Output mapping | All logical states, digital/PWM builds, Q=0/1/127/254/255, F enabled/disabled; D3 logical inverse and D7 digital; OFF cancels D5 PWM; no extra edge from redundant service. |
 | Duty sampling | Initial sample before ON, unchanged/changed ADC values, deadband, endpoint snap, 10-bit to 8-bit scaling; adjustment during held ON and OFF; stalled-loop service once; no A7 read or digital configuration on Uno/no-PWM. |
-| Follower | Enable/disable while ON/OFF, temporary local-key override, settings changes while override active, exit restores current F, error pattern including LOW phase overrides and restores current mapping; no K persistence or FOLLOWER radio operation. |
+| Follower | Enable/disable while ON/OFF, consistent configured follower behavior in all signal modes, settings changes while locally keying, no change to F on manual entry/exit, error pattern including LOW phase overrides and restores current mapping; no follower EEPROM write or FOLLOWER radio operation just from manual mode transitions. |
 | Status | Startup master/slave patterns and standalone silence; continuous and solid faults; invalid-character T blink; packet error, partial receive and lease-expiry indication; priority, supersession, cancellation, overlapping reasons, no queue/retrigger or unintended primary transitions. |
 | Key | Initial active-low state, held startup, bouncing press/release, short press, release while latched, repeated keying, serial exit with incomplete/invalid input, held-key inhibition, new press after release, editor return without deferred transitions. |
 | Mode transitions | Cancel playback during mark/space/pause; `^0`, `^1`, repeated same command, explicit `^` guard/empty message, key/command supersession, follower/timing settings with manual or paused owner; no stale phase or guard reassertion. |
@@ -278,13 +278,13 @@ Use a mock clock, GPIO trace and synthetic application events. Test the output m
 2. Scope or logic-analyze D5/D3/D7/D2 from reset through playback, manual ON/OFF, rapid mode changes and fault recovery. Measure output latch/initialization behavior and no GPIO mode conflict with the radio. Verify D5 real PWM duty at ADC endpoints and representative intermediate duty; move the divider during a long manual ON and observe response without a logical edge.
 3. Operate the actual D6 switch with existing optional debouncing hardware, and run the unchanged auxiliary sketch plus reset wiring. Measure press/release-to-output delay, reliable detection of short key pulses, startup-held behavior including bootloader timing, and sustained AUX traffic. Select the smallest effective software debounce based on these tests.
 4. With master and slave, run a key waveform, deliberately miss ON/OFF, interrupt radio during ON, observe lease expiry and explicit recovery. Verify the slave remains receive-only, master local key timing is not blocked by RF, absent master does not stop ordinary autonomous playback, and a local slave key session behaves as proposed during remote commands/transactions.
-5. Exercise follower/status behavior with the existing buzzer or LED connected to D7 (including disabled follower, active error and error clear while logical ON). Verify persistent setting and temporary test monitoring across reset and bank selection.
+5. Exercise follower/status behavior with the existing buzzer or LED connected to D7 (including disabled follower, active error and error clear while logical ON). Verify manual-key monitoring is active only when the follower is enabled (apart from status indications), and verify the persistent setting across reset and bank selection.
 6. Test serial manual commands and exit on entered bytes, ^ guard, edit interruption/error/commit, settings changes, playback cancel and radio receive failure; verify latency under simultaneous radio/USB/ADC/status load, excluding the agreed rare blocking edits and save intervals. Measure EEPROM save latency separately.
 7. Disconnect/reconnect radio or inject recoverable faults and verify D2/D7 diagnostics, inhibited signal where appropriate and no spontaneous restoration of a previous ON. Do not claim output behavior during reset or power loss beyond observations on the actual supported hardware.
 
 ## 10. Decisions for review
 
-1. **Agreed:** Preserve temporary follower-on monitoring in LOCAL_KEY so the user can monitor manual keying, even from a different room. Restore the stored follower setting on exit; do not persist the override.
+1. **Agreed:** No special follower override in LOCAL_KEY. The user enables the follower explicitly with `>1` for audible monitoring of manual keying, including from another room. Use that setting consistently in all signal modes; entering or leaving manual mode does not change it.
 2. Confirm the proposed manual-key exit policy: first USB byte exits key mode to PAUSED OFF, explicit valid commands determine subsequent mode, a held key is release-gated, and a slave accepts a deliberate remote message resume after its local key is released. This preserves the key's latched test mode and prevents stale remote ON on handover.
 3. Confirm the scope of the legacy 6T guard on explicit ^ (master/standalone, before synchronization and playback, not imposed after every update or on the slave).
 4. Confirm D7 error override versus normal D2-only startup/invalid-character indications, error-pattern priority, and fault-recovery behavior. Confirm the lease-expiry alert and recovery behavior against RADIO.md.
