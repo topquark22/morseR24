@@ -17,6 +17,7 @@
 #include "OutputController.h"
 #include "ManualControl.h"
 #include "PlaybackEngine.h"
+#include "SerialConsole.h"
 
 // packet type tokens (first byte of commBuffer)
 const int TOKEN_MANUAL = 1;
@@ -31,11 +32,6 @@ const int TOKEN_FOLLOWER = 5;
 //   commBuffer[1] to commBuffer[31]: data block
 const int COMM_BUFFER_SIZE = 32;
 const int CHUNK_SIZE = COMM_BUFFER_SIZE - 1;
-
-// Width of serial console
-const int CONSOLE_WIDTH = 80;
-
-void showSettings();
 
 bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel);
 

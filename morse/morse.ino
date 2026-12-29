@@ -10,7 +10,7 @@
 
 void setup() {
 
-  Serial.begin(Configuration::BAUD_RATE);
+  serialConsole.begin();
 
   manualControl.begin();
 
@@ -27,23 +27,23 @@ void setup() {
 
   int pwm = outputController.getPWM();
   if (pwm < 255) {
-    Serial.print(F("Warning: PWM = ")); Serial.println(pwm);
+    serialConsole.print(F("Warning: PWM = ")); serialConsole.println(pwm);
   }
 #endif
 
   bool initializedBank;
   const __FlashStringHelper* storeError = messageStore.begin(initializedBank);
   if (initializedBank) {
-    Serial.print(F("Initializing unused message bank "));
-    Serial.println(configuration.msgBankId());
-    Serial.print(F("-- speed set to "));
-    Serial.println(Configuration::DEFAULT_DOT_MS);
-    Serial.print(F("-- pause set to "));
-    Serial.println(Configuration::DEFAULT_PAUSE_MS);
+    serialConsole.print(F("Initializing unused message bank "));
+    serialConsole.println(configuration.msgBankId());
+    serialConsole.print(F("-- speed set to "));
+    serialConsole.println(Configuration::DEFAULT_DOT_MS);
+    serialConsole.print(F("-- pause set to "));
+    serialConsole.println(Configuration::DEFAULT_PAUSE_MS);
   }
   
-  Serial.print(F("Message bank #"));
-  Serial.println(configuration.msgBankId());
+  serialConsole.print(F("Message bank #"));
+  serialConsole.println(configuration.msgBankId());
 
   if (storeError != nullptr) {
     enterFault(storeError);
@@ -57,19 +57,19 @@ void setup() {
       return;
     }
   } else {
-    Serial.println(F("Radio disabled"));
+    serialConsole.println(F("Radio disabled"));
   }
 
-  showSettings();
+  serialConsole.showSettings();
   if (configuration.transmitMode()) {
     if (configuration.radioEnabled()) {
-      Serial.println(F("Configured as master\n"));
+      serialConsole.println(F("Configured as master\n"));
     } else {
-      Serial.println(F("Configured as standalone\n"));
+      serialConsole.println(F("Configured as standalone\n"));
     }
-    showInstructions();
+    serialConsole.showInstructions();
   } else {
-    Serial.println(F("Configured as slave\n"));
+    serialConsole.println(F("Configured as slave\n"));
   }
 }
 

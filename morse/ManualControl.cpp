@@ -23,7 +23,7 @@ void ManualControl::setRemoteState(bool value) {
 }
 
 void ManualControl::runKeyMode() {
-  Serial.println(F("Manual mode"));
+  serialConsole.println(F("Manual mode"));
   int prevValue = -1;
   while (1) {
     int value = keyPressed();
@@ -32,8 +32,8 @@ void ManualControl::runKeyMode() {
       setLocalState(value);
     }
     delay(10);
-    if (Serial.available()) {
-      Serial.println(F("Exiting manual mode"));
+    if (serialConsole.available()) {
+      serialConsole.println(F("Exiting manual mode"));
       return;
     }
   }

@@ -28,3 +28,14 @@ The playback loop and its enable flag now belong to `PlaybackEngine`; the blocki
 | LP-07 | The serial editor's `messageChanged` flag in `loop_XMIT()` separately gates playback, skipping the first idle iteration after an edit, while `transmitMessage()` independently enables playback (LP-05). Receive completion instead enables playback and attempts it immediately. Playback scheduling and ownership of mode transitions are still split among the role-specific loops. | Steps 2.7–2.9 |
 
 Both findings are pre-existing and deliberately retained in the blocking extraction.
+
+## Phase 2.7 — SerialConsole
+
+LP-04 is partially resolved: `SerialConsole` now owns line collection, command parsing, editing and the UART interface. The transmitter loop retains the existing role scheduling and edit-completion gate (LP-07), and the radio helpers still own the existing packet protocol. The agreed Phase 1 serial-framing and representation findings in [TODO_PHASE1.md](TODO_PHASE1.md) are resolved using a blocking, delimiter-based collector rather than a burst reader with a per-byte sleep. Non-blocking service is deferred.
+
+| ID | Finding | Planned resolution |
+| --- | --- | --- |
+| LP-08 | The legacy role headers include `morse.h`, which in turn includes both role headers. Both also declare the shared RF24 object; `morse_xmit.h` declares `clearCommBuffer()` with no argument although its implementation requires a token. These circular dependencies and a stale declaration obscure ownership. | Steps 2.8–2.9 |
+| LP-09 | Shared setting application functions in `morse.cpp` perform both persistence and console feedback or follower-output application. Serial and receiver dispatch still call these free functions directly, rather than submitting validated setting actions to a common mode controller. | Step 2.9 |
+
+The console still waits for complete lines and emits diagnostics synchronously; Phase 3.4 will make ordinary input and diagnostic output cooperative. LP-05 and LP-07 remain open.

@@ -11,7 +11,7 @@ do not introduce temporary architectural or protocol changes to resolve them.
 
 ### Item 3 — Serial line framing (Medium)
 
-- [ ] Replace the legacy burst-based serial reader in step 2.7 (`SerialConsole`).
+- [x] Replaced the legacy burst-based serial reader in step 2.7 (`SerialConsole`), using blocking delimiter-based collection.
 - Reproduction: supplying `*s1\n0\n` in a single RX burst can be interpreted as
   the timing command `*s10` and apply a 10 ms dot duration.
 - Acceptance: recognize explicit LF, CR and CRLF boundaries; collect complete
@@ -22,7 +22,7 @@ do not introduce temporary architectural or protocol changes to resolve them.
 
 ### Item 4 — Invalid new serial message representations (Medium)
 
-- [ ] Validate message representation and preserve committed data in steps 2.2
+- [x] Validated message representation and preserved committed data in steps 2.2
   (`MessageStore`) and 2.7 (`SerialConsole`).
 - Reproduction: a new message starting with byte `0xFF` can be saved; the next
   startup interprets the selected EEPROM bank as unused and initializes it.

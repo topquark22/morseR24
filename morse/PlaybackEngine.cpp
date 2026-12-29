@@ -22,7 +22,7 @@ void PlaybackEngine::playMessage() {
   while (encoder.hasNextCharacter()) {
 
     if (manualControl.keyPressed()) {
-      Serial.println(F("-- Entering test mode"));
+      serialConsole.println(F("-- Entering test mode"));
       manualControl.runKeyMode();
     }
 
@@ -32,20 +32,20 @@ void PlaybackEngine::playMessage() {
         // abort display when new message comes in
         break;
       }
-    } else if (Serial.available()) {
+    } else if (serialConsole.available()) {
       // abort display to allow entry of new message
       break;
     }
 
     Encoder::Event character = encoder.next();
-    Serial.print((char)character.value);
+    serialConsole.print((char)character.value);
     if (character.kind == Encoder::Kind::MODE_SWITCH) {
       continue;
     }
 
     bool invalidCharacter = character.kind == Encoder::Kind::INVALID_CHARACTER;
     if (invalidCharacter) {
-      Serial.print(F("*"));
+      serialConsole.print(F("*"));
     }
     while (!encoder.atCharacterBoundary()) {
       Encoder::Event phase = encoder.next();
@@ -64,10 +64,10 @@ void PlaybackEngine::playMessage() {
         delay(duration);
       }
     }
-    if (encoder.offset() % (CONSOLE_WIDTH - 1) == 0) {
-      Serial.println();
+    if (encoder.offset() % (SerialConsole::CONSOLE_WIDTH - 1) == 0) {
+      serialConsole.println();
     }
   }
-  Serial.println();
+  serialConsole.println();
   delay(messageStore.pauseDuration());
 }

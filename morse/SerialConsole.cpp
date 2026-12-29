@@ -1,0 +1,227 @@
+#include "SerialConsole.h"
+#include "morse.h"
+
+SerialConsole serialConsole;
+
+void SerialConsole::begin() {
+  Serial.begin(Configuration::BAUD_RATE);
+}
+
+bool SerialConsole::available() {
+  if (!Serial.available()) {
+    return false;
+  }
+  if (skipLF_) {
+    skipLF_ = false;
+    if (Serial.peek() == '\n') {
+      Serial.read();
+      return Serial.available() != 0;
+    }
+  }
+  return true;
+}
+
+// Blocking collection of one complete line. Discard malformed or overlong
+// input through its delimiter, retaining the prefix for classification.
+bool SerialConsole::readLine() {
+  lineLength_ = 0;
+  bool valid = true;
+  while (true) {
+    while (!available()) {
+    }
+    byte c = Serial.read();
+    if ('\n' == c || '\r' == c) {
+      skipLF_ = ('\r' == c);
+      break;
+    }
+    if (!valid) {
+      continue;
+    }
+    if (lineLength_ == LINE_SIZE - 1) {
+      valid = false;
+    } else {
+      line_[lineLength_++] = c;
+      if (c == 0) {
+        valid = false;
+      }
+    }
+  }
+  line_[lineLength_] = 0;
+  return valid;
+}
+
+void SerialConsole::showSettings() {
+  Serial.print(F("Dot duration: "));
+  Serial.print(messageStore.dotDuration());
+  Serial.println(F(" ms"));
+  Serial.print(F("Pause duration: "));
+  Serial.print(messageStore.pauseDuration());
+  Serial.println(F(" ms"));
+  Serial.println();
+}
+
+void SerialConsole::showInstructions() {
+  Serial.println(F("In-stream modifiers for text interpretation:"));
+  Serial.println(F("    _  Morse (default)"));
+  Serial.println(F("  $    Hexadecimal"));
+  Serial.println(F("  #    Unary"));
+  Serial.println(F("  %    Chess"));
+  Serial.println();
+  Serial.println(F("Timing commands:"));
+  Serial.println(F("  *s<dot>"));
+  Serial.println(F("      changes the dot duration (speed) to <dot> ms"));
+  Serial.println(F("  *p<pause>"));
+  Serial.println(F("      changes the inter-message pause to <pause> ms"));
+  Serial.println();
+  Serial.println(F("Manual control:"));
+  Serial.println(F(" ^0   Sets output GPIO low"));
+  Serial.println(F(" ^1   Sets output GPIO high"));
+  Serial.println(F(" ^    Resumes message output. Syncs message with master"));
+  Serial.println();
+  Serial.println(F("Secondary output control:"));
+  Serial.println(F(" >0   Disables output 2"));
+  Serial.println(F(" >1   Enables output 2"));
+}
+
+/*
+ * Parse a star command, either *s<num> or *p<num>
+ */
+uint32_t SerialConsole::parseIntFromLine() {
+  uint32_t res = 0;
+  for (int i = 2; i < lineLength_; i++) {
+    char c = line_[i];
+    if (c >= '0' && c <= '9') {
+      uint32_t digit = c - '0';
+      if (res > (UINT32_MAX - digit) / 10) {
+        return 0;
+      }
+      res = res * 10 + digit;
+    } else {
+      return 0;
+    }
+  }
+  return res;
+}
+
+void SerialConsole::previewMessage() {
+  const byte* text = messageStore.stagedMessage();
+  for (int i = 0; i < messageStore.stagedLength(); i++) {
+    Serial.print((char)text[i]);
+    if ((i + 1) % (CONSOLE_WIDTH - 1) == 0) {
+      Serial.println();
+    }
+  }
+  Serial.println(F("<\n"));
+}
+
+// line starts with '^'
+void SerialConsole::processManualCommand() {
+  if (1 == lineLength_) {
+    // "^" was entered
+    Serial.println(F("-- Resuming message output"));
+    playbackEngine.prepareResume();
+    transmitMessage();
+    return;
+  }
+  if (2 == lineLength_ && ('0' == line_[1] || '1' == line_[1])) {
+    byte value = line_[1] - '0';
+    playbackEngine.setEnabled(false);
+    Serial.print(F("-- Turning output "));
+    Serial.println(value ? "on" : "off");
+    manualControl.setLocalState(value);
+  } else {
+    Serial.println(F("-- Invalid manual command"));
+  }
+}
+
+// line starts with '>'
+void SerialConsole::processFollowerCommand() {
+  if (2 == lineLength_ && ('0' == line_[1] || '1' == line_[1])) {
+    byte value = line_[1] - '0';
+    Serial.print(F("-- "));
+    Serial.print(value ? "Enabling" : "Disabling");
+    Serial.println(F(" secondary output"));
+    setFollow(value);
+    transmitInteger(TOKEN_FOLLOWER, value);
+  } else {
+    Serial.println(F("-- Invalid secondary output control command"));
+  }
+}
+
+void SerialConsole::processStarCommand() {
+  if ('s' == line_[1]) { // speed change
+    uint32_t speed = parseIntFromLine();
+    if (setSpeed(speed)) {
+      transmitInteger(TOKEN_SPEED, messageStore.dotDuration());
+    }
+  } else if ('p' == line_[1]) { // pause change
+    uint32_t pause = parseIntFromLine();
+    if (setPause(pause)) {
+      transmitInteger(TOKEN_PAUSE, messageStore.pauseDuration());
+    }
+  } else {
+    Serial.println(F("-- Invalid star command"));
+  }
+}
+
+bool SerialConsole::processInput() {
+  bool lineRead = readLine();
+
+  if (lineRead && lineLength_ == 0) {
+    outputController.setOutput(false);
+    Serial.println(F("-- Message cleared"));
+    messageStore.clearMessage();
+    transmitMessage();
+    return false;
+  }
+
+  if ('^' != line_[0] && '>' != line_[0] && '*' != line_[0]) {
+    editMessage(lineRead);
+    return true;
+  }
+
+  if (!lineRead) {
+    Serial.println(F("-- Invalid command line"));
+    return false;
+  }
+
+  if ('^' == line_[0]) {
+    processManualCommand();
+  } else if ('>' == line_[0]) {
+    processFollowerCommand();
+  } else {
+    processStarCommand();
+  }
+  return false;
+}
+
+void SerialConsole::editMessage(bool lineRead) {
+  outputController.setOutput(false);
+  Serial.println(F("-- Data received on serial monitor\n"));
+
+  playbackEngine.setEnabled(false);
+  messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
+
+  Serial.print(F("-- Append to message (max "));
+  Serial.print(LINE_SIZE - 1, DEC);
+  Serial.println(F(" chars per line.) Blank line commits message\n"));
+
+  while (true) {
+    if (lineRead && lineLength_ == 0) {
+      if (messageStore.stagedLength() > 0 && messageStore.commitStaged()) {
+        break;
+      }
+      Serial.println(F("-- Enter a nonempty message"));
+    } else if (!lineRead || !messageStore.appendStaged(line_, lineLength_)) {
+      messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
+      Serial.println(F("Invalid message; entry cleared. Enter message from the beginning."));
+    } else {
+      previewMessage();
+      if (messageStore.stagedLength() == MessageStore::MAX_SERIAL_LENGTH) {
+        Serial.println(F("-- Maximum message size reached; blank line commits message"));
+      }
+    }
+    lineRead = readLine();
+  }
+  transmitMessage();
+}

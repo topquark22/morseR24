@@ -22,15 +22,15 @@ extern byte commBuffer[];
  */
 int decodeCommBuffer() {
   if (commBuffer[0] != TOKEN_MESSAGE) {
-    Serial.print(F("Expected message packet; got packet of type: "));
-    Serial.println(commBuffer[0]);
+    serialConsole.print(F("Expected message packet; got packet of type: "));
+    serialConsole.println(commBuffer[0]);
     return -1;
   }
   int i;
   for (i = 0; i < CHUNK_SIZE && commBuffer[i + 1] > 0; i++) {
   }
   if (!messageStore.appendStaged(commBuffer + 1, i)) {
-    Serial.println(F("Invalid received message representation"));
+    serialConsole.println(F("Invalid received message representation"));
     return -1;
   }
   return i;
@@ -47,7 +47,7 @@ static void abortMessageReceive() {
 void receiveMessage() {
   outputController.setOutput(false);
   playbackEngine.setEnabled(false);
-  Serial.println(F("-- Receiving message"));
+  serialConsole.println(F("-- Receiving message"));
   // first block already in buffer
   messageStore.beginStaging(MessageStore::Stage::RADIO);
   int bytesAppended = decodeCommBuffer();
@@ -59,7 +59,7 @@ void receiveMessage() {
       messageRecvTimeout += 10;
     }
     if (messageRecvTimeout >= MAX_RECV_TIME) {
-      Serial.println(F("Partial message timeout error"));
+      serialConsole.println(F("Partial message timeout error"));
       abortMessageReceive();
       return;
     }
@@ -85,7 +85,7 @@ void loop_RECV() {
       case TOKEN_MANUAL: { // special case manual transmission
         uint32_t value = decodeInteger();
         if (value > 1) {
-          Serial.println(F("Invalid manual packet value"));
+          serialConsole.println(F("Invalid manual packet value"));
           outputController.setErrorIndicator(true);
           break;
         }
@@ -108,14 +108,14 @@ void loop_RECV() {
       case TOKEN_FOLLOWER: { // follower control command received
         uint32_t value = decodeInteger();
         if (!setFollow(value)) {
-          Serial.println(F("Invalid follower packet value"));
+          serialConsole.println(F("Invalid follower packet value"));
           outputController.setErrorIndicator(true);
           break;
         }
         break;
       }
       default: { // invalid token in commBuffer[0]
-        Serial.println(F("Invalid packet received"));
+        serialConsole.println(F("Invalid packet received"));
         outputController.setErrorIndicator(true);
       }
     }
