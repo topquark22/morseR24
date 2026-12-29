@@ -177,9 +177,9 @@ void setErrorIndicator(bool status);
 /*
    Sets the duration of 1 dot in ms
 */
-void setSpeed(uint32_t t_dot_ms);
+bool setSpeed(uint32_t t_dot_ms);
 
-void setPause(uint32_t t_pause_ms);
+bool setPause(uint32_t t_pause_ms);
 
 void setFollow(bool follow);
 

@@ -54,7 +54,11 @@ uint32_t parseIntFromLine() {
   for (int i = 2; i < line_len; i++) {
     char c = line[i];
     if (c >= '0' && c <= '9') {
-      res = res * 10 + (c - '0');
+      uint32_t digit = c - '0';
+      if (res > (UINT32_MAX - digit) / 10) {
+        return 0;
+      }
+      res = res * 10 + digit;
     } else {
       return 0;
     }
@@ -127,23 +131,31 @@ uint32_t decodeInteger() {
  * Read a line from serial console into line[]
  * 
  * sets line_len to number of characters read
+ * returns false if a top-level star command exceeds the buffer
  */
-void readLine() {
+bool readLine(bool topLevel) {
   while (!Serial.available()) {
   }
   line[0] = 0;
   line_len = 0;
-  while (Serial.available() && line_len < LINE_SIZE - 1) {
+  bool truncated = false;
+  // Consume the rest of an overlong timing command in the current input burst.
+  while (Serial.available() && (line_len < LINE_SIZE - 1 || (topLevel && line[0] == '*'))) {
     char c = Serial.read();
     if ('\n' != c && '\r' != c) {
-      line[line_len++] = c;
+      if (line_len < LINE_SIZE - 1) {
+        line[line_len++] = c;
+      } else {
+        truncated = true;
+      }
     }
     delay(10); // work around timing bug in Serial buffer
   }
-  if (line_len == LINE_SIZE - 1) {
+  if (truncated || (line_len == LINE_SIZE - 1 && !(topLevel && line[0] == '*'))) {
     Serial.println(F("-- entry truncated\n"));
   }
   line[line_len] = 0;
+  return !truncated;
 }
 
 void appendLineToMessage() {
@@ -192,19 +204,13 @@ void processFollowerCommand() {
 void processStarCommand() {
   if ('s' == line[1]) { // speed change
     uint32_t speed = parseIntFromLine();
-    if (speed > 0) {
-      setSpeed(speed);
+    if (setSpeed(speed)) {
       transmitInteger(TOKEN_SPEED, t_dot);
-    } else {
-      Serial.println(F("-- Invalid speed"));
     }
   } else if ('p' == line[1]) { // pause change
     uint32_t pause = parseIntFromLine();
-    if (pause > 0) {
-      setPause(pause);
+    if (setPause(pause)) {
       transmitInteger(TOKEN_PAUSE, t_pause);
-    } else {
-      Serial.println(F("-- Invalid pause"));
     }
   } else {
     Serial.println(F("-- Invalid star command"));
@@ -228,7 +234,7 @@ void loop_XMIT() {
 
   } else { // Serial available
 
-    readLine();
+    bool lineRead = readLine(true);
     
     if (0 == line_len) {
       Serial.println(F("-- Message cleared"));
@@ -249,7 +255,9 @@ void loop_XMIT() {
     }
 
     if ('*' == line[0]) {
-      processStarCommand();
+      if (lineRead) {
+        processStarCommand();
+      }
       return;
     }
 

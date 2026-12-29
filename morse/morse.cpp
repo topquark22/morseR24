@@ -51,6 +51,8 @@ void prepareDevice() {
   if (NOT_SET == EEPROM.read(msgBankAddr)) {
     Serial.print(F("Initializing unused message bank "));
     Serial.println(msgBankId);
+    // Validate the default speed against the default pause, not uninitialized RAM.
+    t_pause = t_PAUSE;
     setSpeed(t_DOT);
     setPause(t_PAUSE);
     setFollow(false);
@@ -173,8 +175,23 @@ void writeSpeedToEEPROM() {
   writeIntToEEPROM(msgBankAddr + OFFSET_ADDR_SPEED, t_dot);
 }
 
+// The longest individual playback phase is 12 dot durations.
+static bool isSafeDotDuration(uint32_t dot) {
+  return dot > 0 && dot <= UINT32_MAX / 12;
+}
+
+static bool isValidTimingChange(uint32_t dot, uint32_t pause) {
+  return isSafeDotDuration(dot) && pause <= 86400000UL && dot <= pause / 10;
+}
+
 void readSpeedFromEEPROM() {
-  t_dot = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_SPEED);
+  uint32_t dot = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_SPEED);
+  if (!isSafeDotDuration(dot)) {
+    Serial.println(F("Invalid EEPROM dot duration"));
+    errExit();
+    return;
+  }
+  t_dot = dot;
   t_dash = 3 * t_dot;
   t_space = 6 * t_dot;
 }
@@ -184,7 +201,13 @@ void writePauseToEEPROM() {
 }
 
 void readPauseFromEEPROM() {
-  t_pause = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_PAUSE);
+  uint32_t pause = readIntFromEEPROM(msgBankAddr + OFFSET_ADDR_PAUSE);
+  if (pause == 0) {
+    Serial.println(F("Invalid EEPROM pause duration"));
+    errExit();
+    return;
+  }
+  t_pause = pause;
 }
 
 void writeFollowToEEPROM() {
@@ -225,7 +248,7 @@ bool buttonPressed() {
   return !digitalRead(PIN_BUTTON_);
 }
 
-void beep(int beep_ms) {
+void beep(uint32_t beep_ms) {
   setOutput(1);
   delay(beep_ms);
   setOutput(0);
@@ -481,7 +504,7 @@ void displayChess(char c) {
     }
     char C = toUpperCase(c);
     int n;
-    int dly;
+    uint32_t dly;
     if ('A' <= C && C <= 'H') {
       n = C - 'A' + 1;
       dly = 3 * t_dot;
@@ -571,10 +594,10 @@ void displayMessage() {
 /*
    Sets the duration of 1 dot in ms
 */
-void setSpeed(uint32_t t_dot_ms) {
-  if (t_dot_ms <= 0) {
+bool setSpeed(uint32_t t_dot_ms) {
+  if (!isValidTimingChange(t_dot_ms, t_pause)) {
     Serial.println(F("Invalid speed"));
-    return;
+    return false;
   }
   t_dot = t_dot_ms;
   t_dash = 3 * t_dot;
@@ -582,17 +605,19 @@ void setSpeed(uint32_t t_dot_ms) {
   writeSpeedToEEPROM();
   Serial.print(F("-- speed set to "));
   Serial.println(t_dot);
+  return true;
 }
 
-void setPause(uint32_t t_pause_ms) {
-  if (t_pause_ms <= 0) {
-    Serial.println(F("invalid pause"));
-    return;
+bool setPause(uint32_t t_pause_ms) {
+  if (!isValidTimingChange(t_dot, t_pause_ms)) {
+    Serial.println(F("Invalid pause"));
+    return false;
   }
   t_pause = t_pause_ms;
   writePauseToEEPROM();
   Serial.print(F("-- pause set to "));
   Serial.println(t_pause);
+  return true;
 }
 
 void setFollow(bool follow) {

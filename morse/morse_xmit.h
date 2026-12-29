@@ -40,8 +40,9 @@ uint32_t decodeInteger();
  * Read a line from serial console
  * 
  * sets line_len to number of characters read
+ * returns false if a top-level star command exceeds the buffer
  */
-void readLine();
+bool readLine(bool topLevel = false);
 
 void appendLineToMessage();
 
