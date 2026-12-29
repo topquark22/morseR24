@@ -311,7 +311,7 @@ The mode controller owns all decisions in this table; the playback engine provid
 | Power-up / reset | Play the stored committed message if configured for normal playback and nonempty; otherwise remain idle. Start with Morse interpretation and output OFF. |
 | New valid local message committed | Cancel old playback before replacing its buffer and saving. Start the new committed message from its beginning once permitted. |
 | Valid received message committed | Same as local commit. No partial radio assembly reaches the encoder. |
-| New edit/receive transaction underway | Suspend playback and deassert its output. Do not preserve waveform timing or cursor position during the update. Do not replace the active message until validated. |
+| New local edit/receive transaction underway | Suspend playback and deassert output only on the device doing the editing or receiving. Entering or remaining in the master editor initiates no radio traffic and does not interrupt autonomous slave playback. Do not preserve the affected device's waveform timing or cursor position during the update. Do not replace the active message until validated. |
 | Failed / incomplete radio message reception | Discard staged text; retain the previous committed message in RAM and EEPROM. Keep the engine SUSPENDED and logical output OFF. Do not restart until explicit resume (normally successful ^ synchronization or a new valid received message); a deliberate newer manual command can take ownership as usual. |
 | Serial clear / received explicit empty message | Cancel, request OFF, clear the committed message through the store; remain idle. |
 | `^0`, `^1`, local code-key takeover or corresponding valid remote manual state | Cancel current playback and hand ownership to manual control, without waiting for a dot, dash, character or pause. Engine remains suspended. |
@@ -322,7 +322,7 @@ The mode controller owns all decisions in this table; the playback engine provid
 | Unrelated radio packet / incomplete serial input | The engine is not responsible for deciding mode transitions merely because bytes are pending. The controller identifies the start of an update or other event requiring interruption; radio/serial servicing continues regardless of playback phase. |
 | Fault / failsafe requiring safe output | Cancel and deassert playback, clear pending phase; no automatic restoration of a previous ON command. |
 
-The exact manual-control and update failure/cancellation policy is defined elsewhere in v7; these engine operations do not imply a new serial command or a new radio protocol. Master and slave independently generate their waveforms from text and duration settings. This design does not promise sample-accurate synchronization of their clocks.
+The exact manual-control and update failure/cancellation policy is defined elsewhere in v7; these engine operations do not imply a new serial command or a new radio protocol. Master and slave independently generate their waveforms from their own stored text and duration settings, which may differ. Only a successful message commit or explicit ^ synchronizes the message; local editing does not itself send radio traffic or stop the other device. This design does not promise sample-accurate synchronization of their clocks.
 
 ## 7. Resources and diagnostics
 
