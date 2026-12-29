@@ -355,15 +355,19 @@ void indicateInvalidChar() {
   delay(2 * t_dot);
 }
 
-void displayMorse(char c) {
-  if (!isValidMorse(c)) {
+void displayMorse(char c, bool& wordGapEligible) {
+  if (' ' == c) {
+    // Extend a preceding Morse character's 3T gap to 7T only once.
+    delay((wordGapEligible ? 4 : 7) * t_dot);
+    wordGapEligible = false;
+    return;
+  }
+  wordGapEligible = isValidMorse(c);
+  if (!wordGapEligible) {
     indicateInvalidChar();
   } else {
     c = toUpperCase(c);
     switch (c) {
-      case ' ' :
-        delay(t_space);
-        break;
       case 'A' :
         dot(); dash();
         break;
@@ -496,7 +500,7 @@ int ascToHex(char c) {
   char C = toUpperCase(c);
   int n;
   if ('A' <= C && C <= 'F') {
-    n = c - 'A' + 0xA;
+    n = C - 'A' + 0xA;
   } else if ('0' <= c && c <= '9') {
     n = C - '0';
   } else {
@@ -598,6 +602,11 @@ void displayMessage() {
   if (!displayEnabled || 0 == message_len) {
     return;
   }
+  if (logicalSignal) {
+    setOutput(false);
+  }
+  interpretTextAs = MORSE;
+  bool wordGapEligible = false;
   int i;
   char c = message[0];
   for (i = 0; c != 0 && i < message_len; c = message[++i]) {
@@ -631,13 +640,14 @@ void displayMessage() {
     } else if ('_' == c) {
       interpretTextAs = MORSE;
       continue;
-    } else if (0 == i) {
-      interpretTextAs = MORSE;
     }
  
+    if (interpretTextAs != MORSE) {
+      wordGapEligible = false;
+    }
     switch (interpretTextAs) {
     case MORSE:
-      displayMorse(c);
+      displayMorse(c, wordGapEligible);
       break;
     case HEXADECIMAL:
       displayHex(c);
