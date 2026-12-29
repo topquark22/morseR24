@@ -14,7 +14,7 @@ bool ManualControl::keyPressed() const {
 void ManualControl::setLocalState(bool value) {
   outputController.setOutput(value);
   if (configuration.transmitMode()) {
-    transmitInteger(TOKEN_MANUAL, value);
+    radioTransport.transmitInteger(RadioTransport::TOKEN_MANUAL, value);
   }
 }
 

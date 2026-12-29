@@ -8,64 +8,6 @@
 
 #include "morse.h"
 
-byte commBuffer[COMM_BUFFER_SIZE];
-
-RF24 radio(Configuration::PIN_CE, Configuration::PIN_CSN, Configuration::SPI_SPEED);
-
-bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel) {
-
-  serialConsole.print(F("Radio starting as device ID 0x"));
-  for (int shift = 32; shift >= 0; shift -= 8) {
-    byte octet = (deviceID >> shift) & 0xFF;
-    if (octet < 0x10) {
-      serialConsole.print('0');
-    }
-    serialConsole.print(octet, HEX);
-  }
-  serialConsole.println();
-
- // power 0=RF24_PA_MIN, 1=RF24_PA_LOW, 2=RF24_PA_HIGH, 3=RF24_PA_MAX
-
-  serialConsole.print(F("Power set to ")); serialConsole.println(power);
-
-  serialConsole.print(F("Channel set to "));
-  serialConsole.println(channel);
-
-  if (!radio.begin()) {
-    enterFault(F("Radio initialization failed; check radio connection"));
-    return false;
-  }
-
-  if (!radio.isChipConnected()) {
-    enterFault(F("Radio not connected"));
-    return false;
-  }
-
-  // Data rate: Can set to RF24_1MBPS, RF24_2MBPS, RF24_250KBPS (nRF24L01+ only)
-  if (!radio.setDataRate(RF24_1MBPS)) {
-    enterFault(F("Radio data rate configuration failed"));
-    return false;
-  }
-  
-  radio.setPALevel(power);
-  radio.setChannel(channel);
-
-  // The radio link is one-way; disable hardware acknowledgments and retries.
-  radio.setAutoAck(false);
-  radio.setRetries(0, 0);
-
-  if (configuration.transmitMode()) {
-    radio.openWritingPipe(deviceID); // Get NRF24L01 ready to transmit
-    radio.stopListening();
-  } else { // recv mode
-    radio.openReadingPipe(1, deviceID); // Get NRF24L01 ready to receive
-    radio.startListening(); // Listen to see if information received
-  }
-
-  outputController.blinkRadioStartup(configuration.transmitMode());
-  return true;
-}
-
 void enterFault(const __FlashStringHelper* cause, bool blink) {
   if (outputController.faultActive()) {
     return;

@@ -8,12 +8,6 @@
  @author topquark22
 */
 
-#include "morse.h"
-
-extern RF24 radio;
-
-void receiveMessage();
-
 // Apply follower packets in place; retain other packets for loop_RECV().
 bool radioPlaybackInterrupted();
 

@@ -53,9 +53,12 @@ void setup() {
   outputController.setFollower(messageStore.followerEnabled());
 
   if (configuration.radioEnabled()) {
-    if (!setupRadio(configuration.deviceID(), (rf24_pa_dbm_e) configuration.power(), configuration.channel())) {
+    const __FlashStringHelper* radioError = radioTransport.begin();
+    if (radioError != nullptr) {
+      enterFault(radioError);
       return;
     }
+    outputController.blinkRadioStartup(configuration.transmitMode());
   } else {
     serialConsole.println(F("Radio disabled"));
   }

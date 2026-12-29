@@ -131,7 +131,8 @@ void SerialConsole::processManualCommand() {
     // "^" was entered
     Serial.println(F("-- Resuming message output"));
     playbackEngine.prepareResume();
-    transmitMessage();
+    playbackEngine.setEnabled(true);
+    radioTransport.transmitMessage();
     return;
   }
   if (2 == lineLength_ && ('0' == line_[1] || '1' == line_[1])) {
@@ -154,7 +155,7 @@ void SerialConsole::processFollowerCommand() {
     Serial.print(value ? "Enabling" : "Disabling");
     Serial.println(F(" secondary output"));
     setFollow(value);
-    transmitInteger(TOKEN_FOLLOWER, value);
+    radioTransport.transmitInteger(RadioTransport::TOKEN_FOLLOWER, value);
   } else {
     Serial.println(F("-- Invalid secondary output control command"));
   }
@@ -164,12 +165,12 @@ void SerialConsole::processStarCommand() {
   if ('s' == line_[1]) { // speed change
     uint32_t speed = parseIntFromLine();
     if (setSpeed(speed)) {
-      transmitInteger(TOKEN_SPEED, messageStore.dotDuration());
+      radioTransport.transmitInteger(RadioTransport::TOKEN_SPEED, messageStore.dotDuration());
     }
   } else if ('p' == line_[1]) { // pause change
     uint32_t pause = parseIntFromLine();
     if (setPause(pause)) {
-      transmitInteger(TOKEN_PAUSE, messageStore.pauseDuration());
+      radioTransport.transmitInteger(RadioTransport::TOKEN_PAUSE, messageStore.pauseDuration());
     }
   } else {
     Serial.println(F("-- Invalid star command"));
@@ -183,7 +184,8 @@ bool SerialConsole::processInput() {
     outputController.setOutput(false);
     Serial.println(F("-- Message cleared"));
     messageStore.clearMessage();
-    transmitMessage();
+    playbackEngine.setEnabled(true);
+    radioTransport.transmitMessage();
     return false;
   }
 
@@ -251,5 +253,6 @@ void SerialConsole::editMessage(LineResult result) {
     }
     result = readLine();
   }
-  transmitMessage();
+  playbackEngine.setEnabled(true);
+  radioTransport.transmitMessage();
 }

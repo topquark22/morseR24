@@ -41,3 +41,14 @@ LP-04 is partially resolved: `SerialConsole` now owns line collection, command p
 Follower commands and packets are now serviced at character boundaries without abandoning the current playback pass. This removes their unnecessary restart but retains the role-specific servicing dependency (LP-06); other input still interrupts the blocking pass. Non-follower radio packets detected during playback are retained in the existing communication buffer for the receiver loop.
 
 The console still waits for complete lines and emits diagnostics synchronously; Phase 3.4 will make ordinary input and diagnostic output cooperative. LP-05 and LP-07 remain open.
+
+## Phase 2.8 — RadioTransport
+
+LP-05 is resolved: `RadioTransport` owns RF24, its packet buffer, the legacy integer codec, blocking message transmission and reception, and pending-packet handling. Transmitting a message no longer enables playback as a side effect; the existing callers explicitly enable it when committing, clearing or resuming. Receive assembly commits through MessageStore and returns success/failure to the receiver loop, which remains responsible for output and playback. The circular role-header dependencies, duplicate RF24 declarations and stale buffer-clear declaration in LP-08 are removed.
+
+| ID | Finding | Planned resolution |
+| --- | --- | --- |
+| LP-10 | The legacy buffer-clearing loop clears payload bytes 1–30 but leaves byte 31 unchanged. That byte can contain data from a previous packet. The complete legacy frame representation is retained during extraction; the receiver stops at the first zero. | Phase 4 |
+| LP-11 | The receiver's character-boundary interruption check still dispatches follower settings itself, whereas other packet types are dispatched by `loop_RECV()`. This preserves playback position for follower changes, but reception and application-level dispatch are coupled to playback (LP-06). | Step 2.9, Phase 3 |
+
+LP-07 and LP-09 remain open for Application. Blocking fragment waits, the repetition pause after an interrupted pass and the legacy framing limitations remain unchanged.

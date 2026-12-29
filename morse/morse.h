@@ -5,9 +5,6 @@
 */
 
 #include <Arduino.h>
-#include <RF24_config.h>
-#include <nRF24L01.h>
-#include <RF24.h>
 
 #include "morse_xmit.h"
 #include "morse_recv.h"
@@ -18,22 +15,7 @@
 #include "ManualControl.h"
 #include "PlaybackEngine.h"
 #include "SerialConsole.h"
-
-// packet type tokens (first byte of commBuffer)
-const int TOKEN_MANUAL = 1;
-const int TOKEN_SPEED = 2;
-const int TOKEN_PAUSE = 3;
-const int TOKEN_MESSAGE = 4;
-const int TOKEN_FOLLOWER = 5;
-
-// commBuffer[] is used to store/receive message via radio
-// Format:
-//   commBuffer[0] : token indicating message type (1 byte)
-//   commBuffer[1] to commBuffer[31]: data block
-const int COMM_BUFFER_SIZE = 32;
-const int CHUNK_SIZE = COMM_BUFFER_SIZE - 1;
-
-bool setupRadio(uint64_t deviceID, rf24_pa_dbm_e power, uint8_t channel);
+#include "RadioTransport.h"
 
 void enterFault(const __FlashStringHelper* cause, bool blink = true);
 
@@ -45,9 +27,3 @@ bool setSpeed(uint32_t t_dot_ms);
 bool setPause(uint32_t t_pause_ms);
 
 bool setFollow(uint32_t follow);
-
-/*
- * Append commBuffer bytes to message buffer
- * @return number of bytes appended, or -1 for an invalid packet
- */
-int decodeCommBuffer();
