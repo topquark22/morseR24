@@ -9,7 +9,7 @@ Development branch: `v7`
 
 The USB serial interface is the existing human-operated message editor and command console. Replace its blocking implementation with a bounded incremental parser, not a new user interface.
 
-- **SER-01:** Preserve 9600 baud, the existing command syntax, parameter units, interpretation modifiers, message-entry workflow and blank-line commit/clear semantics. Do not require a new terminal setting, prompt/reply protocol, command, delimiter, host application or flow-control arrangement.
+- **SER-01:** Preserve 9600 baud, the existing command syntax, parameter units, interpretation modifiers, message-entry workflow and blank-line commit/clear semantics. Require an explicit LF, CR or CRLF line ending; legacy "No line ending" input need not be supported. No other terminal-setting change, prompt/reply protocol, command, delimiter, host application or flow-control arrangement is required.
 - **HW-01:** No additional wires, UARTs, pins or changes to the existing role/wiring.
 - **EE-01:** Keep the existing four EEPROM banks and exact stored representation; no migration, new metadata or initialization of valid existing banks.
 - Parse commands and edit text in master and standalone roles. The slave console remains for diagnostics; do not add a slave text-command interface.
@@ -26,7 +26,7 @@ The existing `morse/morse_xmit.cpp` uses a 64-byte `line` buffer, accepts at mos
 
 The documented workflow is to enter one or more lines of up to 63 characters and submit a blank line to commit. The normal storage capacity is 239 data bytes plus NUL (despite the README's historical 240-character description). The old code also commits automatically when 239 bytes have accumulated; that boundary quirk is discussed in section 5.3.
 
-Because the old reader uses a burst of available bytes rather than an explicit delimiter, it can also accept commands or text without line endings. Distinguish this legacy behavior from the documented line workflow, and verify it on the actual serial-monitor configuration before changing the parser (section 3.2). Do not blindly replace readLine() with a blocking Stream method such as readStringUntil() or parseInt().
+Because the old reader uses a burst of available bytes rather than an explicit delimiter, it can also accept commands or text without line endings. This legacy behavior is intentionally not supported in v7; explicit delimiters are required (section 3.2). Do not blindly replace readLine() with a blocking Stream method such as readStringUntil() or parseInt().
 
 ## 2. Ownership and interface
 
@@ -88,19 +88,9 @@ HELLO\r\nWORLD\r\n\r\n
 
 It must not commit the first line because of the LF portion of CRLF, or merge the first two lines into one overlong input due to a single USB burst.
 
-### 3.2 Legacy input with no line ending (compatibility decision)
+### 3.2 Explicit line endings required
 
-There is a genuine framing ambiguity in the old interface. In Arduino Serial Monitor's "No line ending" setting, a command such as `^1` is only two data bytes with no explicit boundary. The old reader eventually returns when the available byte burst is exhausted. A blank send with no line-ending bytes cannot be distinguished from no input, in any implementation. Conversely, interpreting any idle interval as a delimiter may split a slowly delivered explicit-delimiter line.
-
-Proposed compatibility policy to verify against the user's current terminal/host workflow:
-
-- Prefer explicit delimiters whenever present: process a delimiter as soon as it is consumed, including across loop calls.
-- Also support a non-blocking legacy burst fallback: if at least one byte of a line has arrived, the RX buffer is drained and a short idle interval has elapsed since the last byte, finalize that nonempty line. An initial trial interval of 30 ms is a measurement/compatibility starting point, not a new mandatory user input delay. Use rollover-safe elapsed time; never wait inside the service. Do not permanently latch into a delimiter-only mode merely because a previous line used one; users must be able to use their existing terminal settings or switch between them without new commands.
-- Do not finalize while unconsumed bytes remain, and do not create an empty line on an idle timeout. Apply the same bounded/error/discard rules to a line completed by the fallback.
-- A command or nonempty text line without a delimiter can therefore be accepted in a legacy no-line-ending session. Committing/clearing an edit still requires an actual blank line (a delimiter), since a zero-byte command cannot be sent. A first explicit delimiter after an already completed legacy burst is treated according to the current editor state, just as a blank input would be.
-- A delimiter-bearing line split by a sufficiently long idle interval is inherently ambiguous. Under the proposed compatibility rule, a delimiter received after a nonempty burst was already finalized is a new boundary, just as in the old burst-oriented reader; an actual delayed delimiter and a deliberate blank line cannot always be distinguished. Do not claim arbitrarily delayed byte delivery within one line is supported when accepting unterminated bursts. Verify timing against the baseline and the actual host/terminal before implementation; preserve valid existing usage without a new command, reset, setting or required input rhythm.
-
-Ordinary CR, LF and CRLF terminal sends are normally contiguous bursts at 9600 baud. This does not prove that USB delivery can never be delayed. Keep the legacy fallback conservative relative to the old reader's 10 ms inter-byte delay and verify slowly delivered lines that were valid before. The deterministic tests must cover explicit framing, mode changes and the unavoidable legacy ambiguity. Do not use a timeout to commit an entire edit or clear stored text.
+Every command and text line must be terminated by LF, CR or CRLF. The Serial Monitor's "No line ending" mode is not supported. A partial line, including an apparently complete command such as `^1` without its delimiter, remains pending indefinitely within the bounded collector. Neither silence nor an empty RX buffer completes a line. Do not use an inter-byte timer, idle-burst compatibility mechanism or timeout to dispatch a line, commit an edit or clear text. This also applies to an invalid/overlong line being discarded: wait for its real delimiter before recovering.
 
 ### 3.3 Line limits and malformed byte handling
 
@@ -112,7 +102,7 @@ Collector states:
 
 | State | Action |
 |-------|--------|
-| COLLECT | Accept non-delimiter bytes up to the limit; emit a completed line on a delimiter (or eligible legacy burst end). |
+| COLLECT | Accept non-delimiter bytes up to the limit; emit a completed line only on a delimiter. |
 | DISCARD_LINE | Line has overflowed or contains invalid data; consume the remaining bytes without storing or interpreting them. At its boundary emit one invalid-line event and reset collection. |
 
 Maintain enough information to distinguish an invalid command-prefixed line from an invalid line that was intended as text and to tell whether discarded lines contain data. A discarded nonempty line is never a blank line even if the buffer has been reset. Report the error once, not per byte. CR/LF suppression is still applied in discard mode.
@@ -223,7 +213,7 @@ The following tables use "blank" for an actual empty line, not an idle period.
 | HELLO, overlong line, ^1, blank | Discard replacement and the suffix ^1, retain previously stored message, finish recovery without clearing it. |
 | Invalid top-level ^1extra, then ^0 | Reject the malformed command; process the next complete valid command normally. |
 
-All examples retain their meaning when lines arrive over multiple service calls, several lines arrive in a single burst, or CRLF is split across iterations, subject to the explicit legacy framing ambiguity in section 3.2.
+All examples retain their meaning when lines arrive over multiple service calls, several lines arrive in a single burst, or CRLF is split across iterations. No command or text line is processed before its delimiter.
 
 ## 6. Cooperative scheduling and manual mode
 
@@ -251,7 +241,7 @@ Prioritize command/commit/error feedback and current edit preview above repetiti
 
 ## 7. Memory and validation boundaries
 
-Retain the parent SRAM budget: 64-byte line buffer, 241-byte active message and one shared 241-byte staging/editor buffer (including room for the legacy read case), existing AVR UART buffers, and small fixed parser/editor state. State includes current length, CRLF flag, last byte activity/idle fallback, discard state, staging length and a small pending-event/value representation. No additional full message/line copies, dynamic allocation or large queue. Inspect static RAM, stack and flash for the complete Nano/Uno build.
+Retain the parent SRAM budget: 64-byte line buffer, 241-byte active message and one shared 241-byte staging/editor buffer (including room for the legacy read case), existing AVR UART buffers, and small fixed parser/editor state. State includes current length, CRLF flag, discard state, staging length and a small pending-event/value representation. No additional full message/line copies, dynamic allocation or large queue. Inspect static RAM, stack and flash for the complete Nano/Uno build.
 
 The parser is not the Morse encoder, EEPROM decoder, timing scheduler, or radio packet parser. It uses the common text/timing validators and controller entry points so valid local and remote operations have the same effects. Preserve the same committed byte sequence through local text entry, EEPROM and RADIO.md's wire format. Text validation must not reject ordinary text merely because it contains an invalid character for the current interpretation mode; that is a playback diagnostic.
 
@@ -264,7 +254,7 @@ Feed byte arrays in arbitrary bounded service chunks with injected time and appl
 | Area | Cases |
 |------|-------|
 | Delimiters | LF, CR, CRLF; CRLF split across services, consecutive CRLF pairs, leading blank, no data/idle, whitespace-only line; multiple commands in one burst and one byte per service. |
-| Legacy burst compatibility | No-line-ending ^0/^1/^ and numeric commands; nonempty text bursts; no synthetic blank; idle timer rollover; byte arrivals just before/after the threshold; explicit terminator before/after the fallback interval, switch line-ending settings without resetting. Document the delayed-delimiter ambiguity and replay actual v6 host inputs. |
+| Unterminated input | Incomplete command, apparently complete ^0/^1/^ or numeric command without delimiter, text without delimiter, and an overlong line without delimiter. Insert long idle intervals (including millis rollover); verify no dispatch, synthetic blank, commit or error recovery until a real delimiter. |
 | Command recognition | Every valid command; command prefixes embedded in text/edit lines; leading/trailing spaces; uppercase timing opcode; missing or extra arguments, malformed booleans and unsupported prefix combinations; next valid command after an invalid one. |
 | Numeric validation | Zero, leading zeros, 1, defaults, UINT32_MAX, UINT32_MAX+1, excessively long digit sequence, nondigit, signs/decimal/fraction/whitespace, largest representable multiplication and practical configured boundaries. Invalid commands have no state/save/TX effect. |
 | Line capacity | 0, 1, 62, 63 and 64+ data bytes, delimiter immediately after full line, overflow suffix with ^1, overlong command, split CRLF after overflow, NUL in command/text. No accidental clear or command execution. |
@@ -277,7 +267,7 @@ For each rejected input, verify unchanged active message, settings and EEPROM, w
 
 ### 8.2 Target tests
 
-1. Test the actual Arduino Serial Monitor at 9600 baud with the existing line-ending configurations and any existing host-side tool; replay the normal v6 workflow verbatim. Confirm the no-line-ending and exact-capacity decisions before implementation completion.
+1. Test the actual Arduino Serial Monitor at 9600 baud with LF, CR and CRLF and any existing host-side tool using line endings; replay the normal supported v6 workflow verbatim. Verify unterminated commands do not execute, even after a long idle interval. Confirm the exact-capacity decision before implementation completion.
 2. Enter commands during dot, dash, letter/word gaps, inter-message pause, continuous manual ON/OFF and key-driven test mode. Confirm responsive dispatch and proper logical output state. Measure normal time from a complete valid line to action, independently from any rare EEPROM save.
 3. Enter text slowly by line; send several short lines and blank in a single burst; exceed line and message capacity; verify no unintentional clear, no partial message save and recovery via the same blank-line workflow.
 4. Exercise the manual key and auxiliary controller during normal serial command entry, and radio transmission while commands arrive. Verify transmitter output stops during a message edit and normal servicing returns on leaving the editor; missed key transitions during editing are acceptable. Verify unchanged GPIO wiring, follower behavior and normal manual refresh. Stress RX and TX UART buffers with playback diagnostics; measure main-loop/radio-service gaps outside exclusive editing.
@@ -289,10 +279,9 @@ For each rejected input, verify unchanged active message, settings and EEPROM, w
 
 This document specifies the recommended incremental parser and editing model without implementing it. Confirm the following before implementation:
 
-1. Verify the actual v6 host/Serial Monitor line-ending usage, particularly unframed commands/text and changes of line-ending setting. Confirm the proposed non-blocking idle-burst fallback interval without requiring an input workflow change.
-2. Verify the exact 239-byte auto-commit edge and choose explicitly between preserving that legacy behavior and consistently requiring the documented blank-line commit. No silent compatibility break or accidental extra clear.
-3. Confirm the local edit-error output policy (pause if already interrupted, preserve committed data), manual key exit and current-key precedence. Radio reception failure already has its agreed pause-and-retain policy.
-4. Finalize common practical timing limits and measure service budgets, normal UART throughput and diagnostic behavior on hardware.
+1. Verify the exact 239-byte auto-commit edge and choose explicitly between preserving that legacy behavior and consistently requiring the documented blank-line commit. No silent compatibility break or accidental extra clear.
+2. Confirm the local edit-error output policy (pause if already interrupted, preserve committed data), manual key exit and current-key precedence. Radio reception failure already has its agreed pause-and-retain policy.
+3. Finalize common practical timing limits and measure service budgets, normal UART throughput and diagnostic behavior on hardware.
 
 Suggested implementation order after approval: deterministic line collector and tests; grammar and numeric validation; editor and bounded recovery; application command dispatch and persistence/transmission integration; bounded diagnostic writer and hardware verification. Keep the stages independently reviewable.
 
