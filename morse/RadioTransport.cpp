@@ -113,9 +113,12 @@ void RadioTransport::transmitMessage() {
       delay(100); // allow time for receiver to process packet before sending the next
     }
   }
-  // write empty chunk to signal end of transmission
-  clearCommBuffer(TOKEN_MESSAGE);
-  writeRadioPacket();
+  // Exact positive multiples of CHUNK_SIZE already sent an empty chunk.
+  // Otherwise, send an empty chunk to signal end of transmission.
+  if (message_len == 0 || message_len % CHUNK_SIZE != 0) {
+    clearCommBuffer(TOKEN_MESSAGE);
+    writeRadioPacket();
+  }
 }
 
 uint32_t RadioTransport::decodeInteger() const {
