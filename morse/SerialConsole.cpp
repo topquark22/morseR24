@@ -142,18 +142,19 @@ void SerialConsole::previewMessage() {
 }
 
 // line starts with '^'
-void SerialConsole::processManualCommand() {
+bool SerialConsole::processManualCommand() {
   if (1 == lineLength_) {
     // "^" was entered
     application.resumeMessage();
-    return;
+    return true;
   }
   if (2 == lineLength_ && ('0' == line_[1] || '1' == line_[1])) {
     byte value = line_[1] - '0';
     application.setManualOutput(value);
-  } else {
-    Serial.println(F("-- Invalid manual command"));
+    return true;
   }
+  Serial.println(F("-- Invalid manual command"));
+  return false;
 }
 
 // line starts with '>'
@@ -179,7 +180,7 @@ void SerialConsole::processStarCommand() {
   }
 }
 
-void SerialConsole::processInput() {
+bool SerialConsole::processInput() {
   if (!collectingCommand_) {
     const int c = Serial.peek();
     if ('^' != c && '>' != c && '*' != c) {
@@ -189,7 +190,7 @@ void SerialConsole::processInput() {
       } else {
         editMessage(result);
       }
-      return;
+      return true;
     }
     lineLength_ = 0;
     commandResult_ = LineResult::COMPLETE;
@@ -212,14 +213,15 @@ void SerialConsole::processInput() {
       }
       Serial.println(F("-- Invalid command line"));
     } else if ('^' == line_[0]) {
-      processManualCommand();
+      return processManualCommand();
     } else if ('>' == line_[0]) {
       processFollowerCommand();
     } else {
       processStarCommand();
     }
-    return;
+    return false;
   }
+  return false;
 }
 
 void SerialConsole::editMessage(LineResult result) {

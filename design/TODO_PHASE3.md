@@ -137,10 +137,11 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   slave under partial, malformed, overlong and out-of-range commands and
   invalid unrelated radio packets. Verify unchanged settings, EEPROM and
   transmitted settings, with appropriate diagnostic/status indications.
-- [ ] Complete Phase 4 mode-policy integration: pending bytes alone must not
-  exit transmitter local-key mode, and slave local-key mode must not exit
-  on USB input or radio traffic. The legacy pending-serial key-mode exit
-  is deliberately retained until Phase 4 (LP-02, LP-03).
+- [x] Implement the local mode-policy portion in step 4.1: pending bytes or
+  rejected/settings commands do not exit transmitter local-key mode, and
+  slave local-key mode ignores USB input and all radio traffic until reset.
+  Host tests cover edge-triggered take-over, command priority and editor exit
+  (LP-02, LP-03). Physical verification and remote manual integration remain.
 - Acceptance: neither rejected nor incomplete ordinary control input causes
   cancellation/restart, cursor reset, a new pause, output ownership change,
   EEPROM writes or setting transmission. Preserve explicit mode-changing
@@ -192,13 +193,12 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   and incomplete serial/radio edits. Verify no unintended writes or migration.
 - [ ] Exercise serial framing, truncation, commit/clear and ordinary commands
   under real UART load, including the remaining delimiter-loss scenario.
-- [ ] Establish and verify working one-way radio communication on the existing
-  circuits, then test master/slave transport, synchronization, receive
-  rollback, control packets, follower continuity and fault diagnostics.
-  Radio communication reportedly stopped working on the old firmware months
-  before Phase 2; investigate that problem separately rather than attributing
-  it to this refactor. Physical radio verification of steps 2.8–2.9 and
-  Phase 3 remains outstanding.
+- [x] Restore radio connectivity on the existing circuits (user reported
+  success after correcting the A5 jumper in separate link diagnostics).
+- [ ] Test master/slave transport, synchronization, receive rollback, control
+  packets, follower continuity and fault diagnostics on the restored link.
+  Full physical radio verification of steps 2.8–2.9, Phase 3 and Phase 4
+  remains outstanding.
 - [ ] Verify the agreed Phase 4 mode policy, remote manual-control refresh
   and one-minute timeout, radio/control service latency, auxiliary controller
   (FR-12) and existing USB workflow as specified in the implementation plan.

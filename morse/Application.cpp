@@ -22,6 +22,7 @@ void Application::begin() {
   serialConsole.begin();
 
   manualControl.begin();
+  const bool startupKeyPressed = manualControl.keyPressed();
 
   outputController.begin();
   playbackEngine.begin();
@@ -84,6 +85,12 @@ void Application::begin() {
   } else {
     serialConsole.println(F("Configured as slave\n"));
   }
+
+  // Preserve startup-held key intent, but use the current key level.
+  manualControl.begin();
+  if (startupKeyPressed || manualControl.keyPressed()) {
+    enterLocalKey();
+  }
 }
 
 void Application::service() {
@@ -91,13 +98,14 @@ void Application::service() {
     return;
   }
   outputController.serviceStatus();
-  if (serviceLocalKey()) {
-    return;
-  }
+  manualControl.sampleKey();
   if (configuration.transmitMode()) {
     serviceTransmitter();
   } else {
-    serviceReceiver();
+    serviceLocalKey();
+    if (!localKeyActive()) {
+      serviceReceiver();
+    }
   }
 }
 
@@ -105,8 +113,7 @@ void Application::enterFault(const __FlashStringHelper* cause, bool blink) {
   if (outputController.faultActive()) {
     return;
   }
-  syncAfterPause_ = false;
-  playbackEngine.setEnabled(false);
+  setMode(Mode::FAULT);
   outputController.latchFault(blink);
   serialConsole.print(F("FAULT: "));
   serialConsole.println(cause);
@@ -120,7 +127,7 @@ bool Application::setSpeed(uint32_t t_dot_ms, Source source) {
     serialConsole.println(F("Invalid speed"));
     return false;
   }
-  const bool restart = playbackEngine.enabled() && !localKeyActive_;
+  const bool restart = playbackEngine.enabled() && mode_ == Mode::PLAYBACK;
   if (restart) {
     playbackEngine.cancelCycle();
   }
@@ -141,7 +148,7 @@ bool Application::setPause(uint32_t t_pause_ms, Source source) {
     serialConsole.println(F("Invalid pause"));
     return false;
   }
-  const bool restart = playbackEngine.enabled() && !localKeyActive_;
+  const bool restart = playbackEngine.enabled() && mode_ == Mode::PLAYBACK;
   if (restart) {
     playbackEngine.cancelCycle();
   }
@@ -178,14 +185,22 @@ bool Application::setFollow(uint32_t follow, Source source) {
   return true;
 }
 
-void Application::publishMessage() {
+void Application::setMode(Mode mode) {
+  if (localKeyActive() && mode != Mode::LOCAL_KEY) {
+    serialConsole.println(F("Exiting manual mode"));
+  }
+  mode_ = mode;
   syncAfterPause_ = false;
-  playbackEngine.setEnabled(true);
+  playbackEngine.setEnabled(mode == Mode::PLAYBACK);
+}
+
+void Application::publishMessage() {
+  setMode(Mode::PLAYBACK);
   radioTransport.transmitMessage();
 }
 
 void Application::resumeMessage() {
-  playbackEngine.setEnabled(false);
+  setMode(Mode::PLAYBACK);
   outputController.setOutput(false);
   serialConsole.println(F("-- Resuming message output"));
   playbackEngine.restartAfterPause();
@@ -196,7 +211,7 @@ void Application::resumeMessage() {
 }
 
 void Application::clearMessage() {
-  playbackEngine.setEnabled(false);
+  setMode(Mode::EDITING);
   outputController.setOutput(false);
   serialConsole.println(F("-- Message cleared"));
   messageStore.clearMessage();
@@ -204,19 +219,19 @@ void Application::clearMessage() {
 }
 
 void Application::beginMessageEdit() {
-  syncAfterPause_ = false;
-  playbackEngine.setEnabled(false);
+  setMode(Mode::EDITING);
   outputController.setOutput(false);
   serialConsole.println(F("-- Data received on serial monitor\n"));
 }
 
 void Application::finishMessageEdit() {
   publishMessage();
+  // Ignore key transitions during the exclusive editor.
+  manualControl.begin();
 }
 
 void Application::setManualOutput(bool value) {
-  syncAfterPause_ = false;
-  playbackEngine.setEnabled(false);
+  setMode(Mode::LOCAL_SERIAL);
   serialConsole.print(F("-- Turning output "));
   serialConsole.println(value ? "on" : "off");
   setManualKeyState(value);
@@ -229,36 +244,29 @@ void Application::setManualKeyState(bool value) {
   }
 }
 
-bool Application::serviceLocalKey() {
-  if (!localKeyActive_) {
-    if (!manualControl.keyPressed()) {
-      return false;
-    }
-    playbackEngine.cancelCycle();
-    syncAfterPause_ = false;
-    localKeyActive_ = true;
-    serialConsole.println(F("Manual mode"));
-    setManualKeyState(manualControl.beginKeyMode());
-    return true;
-  }
+void Application::enterLocalKey() {
+  setMode(Mode::LOCAL_KEY);
+  serialConsole.println(F("Manual mode"));
+  setManualKeyState(manualControl.keyPressed());
+}
 
-  manualControl.sampleKey();
+void Application::serviceLocalKey() {
   if (manualControl.keyDepressed()) {
-    setManualKeyState(true);
-  } else if (manualControl.keyReleased()) {
+    if (localKeyActive()) {
+      setManualKeyState(true);
+    } else {
+      enterLocalKey();
+    }
+  } else if (localKeyActive() && manualControl.keyReleased()) {
     setManualKeyState(false);
   }
-  // Preserve the legacy exit on pending serial input until mode-policy integration.
-  if (serialConsole.available()) {
-    serialConsole.println(F("Exiting manual mode"));
-    localKeyActive_ = false;
-  }
-  return localKeyActive_;
 }
 
 void Application::serviceTransmitter() {
-  if (serialConsole.available()) {
-    serialConsole.processInput();
+  // An accepted serial mode change wins over a simultaneous key event.
+  const bool modeChanged = serialConsole.available() && serialConsole.processInput();
+  if (!modeChanged) {
+    serviceLocalKey();
   }
   if (playbackEngine.service() && syncAfterPause_) {
     syncAfterPause_ = false;
@@ -276,10 +284,10 @@ void Application::serviceReceiver() {
 void Application::dispatchRadioPacket() {
   switch (radioTransport.takePacket()) {
     case RadioTransport::TOKEN_MESSAGE: {
-      playbackEngine.setEnabled(false);
+      setMode(Mode::PAUSED);
       outputController.setOutput(false);
       if (radioTransport.receiveMessage()) {
-        playbackEngine.setEnabled(true);
+        setMode(Mode::PLAYBACK);
       } else {
         outputController.setErrorIndicator(true);
       }
@@ -292,7 +300,7 @@ void Application::dispatchRadioPacket() {
         outputController.setErrorIndicator(true);
         break;
       }
-      playbackEngine.setEnabled(false);
+      setMode(Mode::REMOTE_MANUAL);
       manualControl.setState(value);
       break;
     }

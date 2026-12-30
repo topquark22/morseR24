@@ -14,7 +14,8 @@ public:
   void showInstructions();
 
   // Service a bounded portion of a command, or run the exclusive editor.
-  void processInput();
+  // True only for an accepted mode-changing action.
+  bool processInput();
   void playbackCharacter(char c, bool invalid);
   void playbackNewline();
 
@@ -37,7 +38,7 @@ private:
   void appendLineByte(byte c, LineResult& result);
   uint32_t parseIntFromLine();
   void previewMessage();
-  void processManualCommand();
+  bool processManualCommand();
   void processFollowerCommand();
   void processStarCommand();
   void editMessage(LineResult result);

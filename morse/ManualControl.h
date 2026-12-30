@@ -11,7 +11,6 @@ public:
   // Apply the accepted manual state. Application decides whether to transmit it.
   void setState(bool value);
 
-  bool beginKeyMode();
   void sampleKey();
   bool keyDepressed() const;
   bool keyReleased() const;

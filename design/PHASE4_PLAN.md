@@ -1,7 +1,6 @@
 # Phase 4 — Integration and verification: detailed implementation proposals
 
-Status: proposed for review; no Phase 4 firmware implementation authorized by
-this document.
+Status: step 4.1 implemented; subsequent steps remain proposals for review.
 
 Baseline: `PHASE3`, commit `9e50e06` on `v7`. Preserve the tag and `main`.
 The detailed requirements and architecture remain in [V7.md](V7.md),
@@ -13,11 +12,11 @@ chronological technical debt in [LONG_PASTA.md](LONG_PASTA.md).
 
 ## 1. Approach and boundaries
 
-Assume a functioning nRF24L01 link with correctly configured peers for software
-development. The existing physical radio problem predates the refactor and
-shall not prevent deterministic host implementation and verification. This
-assumption is not evidence that the actual link works: physical RF reliability,
-electrical behavior and measured service latency remain unverified.
+The pre-existing radio connectivity problem was resolved by correcting the
+A5 jumper setting, as reported by the user after separate link diagnostics.
+This restores the prerequisite for physical verification; the Phase 4 firmware,
+RF reliability, electrical behavior and measured service latency still need
+testing on the actual circuits.
 
 The tagged baseline already has cooperative waveform timing, bounded ordinary
 serial command collection, cooperative local key service, separate message
@@ -201,6 +200,27 @@ No new remote timeout/refresh or protocol type yet. Host tests pass in all
 three configurations; record hardware key/timing verification and 4.3/4.4
 integration work separately. Close the software-only portions of LP-02/03
 and the remaining ordinary mode-transition defect when verified.
+
+**Step 4.1 status: implemented.** Application owns the explicit operating mode,
+and ManualControl samples the GPIOUtils debouncer during ordinary service.
+SerialConsole reports only accepted mode-changing actions for simultaneous-key
+priority; this return value never gates playback. The master/standalone exits
+key mode only on an accepted mode-changing action, and the slave remains in
+local-key mode until reset. Startup-held intent and editor-exit rebaselining
+are covered by the host regression harness. Speed, pause and follower settings
+retain manual ownership; the resume pause and cancellation of pending sync
+are preserved. Legacy message reception remains blocking; the receiver's
+PAUSED mode distinguishes failed receive from normal playback. The new framing,
+cooperative reception, manual OFF on leaving remote manual state, refresh and
+timeout remain for steps 4.2–4.4. All 16 assertion suites per configuration
+passed with undefined-behavior sanitization (PWM Nano, no-PWM Nano and Uno),
+including 789 manual cases, 9 startup-held key cases and 495 playback cases.
+All six waveform/radio reference traces are identical to the Phase 3 baseline;
+the nine application references change only in D6 initialization/rebaselining
+and the explicit playback-disabled state during local keying. RF packets,
+serial text, EEPROM, and recorded delays are unchanged in those traces.
+Physical verification and target compilation/resource measurements are
+outstanding.
 
 ## 4. Step 4.2 — Radio protocol codec
 

@@ -5,20 +5,15 @@
 ManualControl manualControl;
 
 void ManualControl::begin() {
-  pinMode(Configuration::PIN_BUTTON_, INPUT_PULLUP);
+  key_.begin();
 }
 
 bool ManualControl::keyPressed() const {
-  return !digitalRead(Configuration::PIN_BUTTON_);
+  return !key_.stable();
 }
 
 void ManualControl::setState(bool value) {
   outputController.setOutput(value);
-}
-
-bool ManualControl::beginKeyMode() {
-  key_.begin();
-  return !key_.stable();
 }
 
 void ManualControl::sampleKey() {

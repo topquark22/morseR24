@@ -149,8 +149,9 @@ int main() {
   // Manual code key uses the configured follower and never rewrites it.
   for(bool f:{false,true}) {
     application.setFollow(f, Application::Source::RADIO_PACKET); outputController.setErrorIndicator(false); EEPROM.clearLog(); radio.tx.clear();
-    selectConfiguration(true,true); pinInputs[Configuration::PIN_BUTTON_]=LOW;
-    application=Application();application.service();
+    selectConfiguration(true,true); pinInputs[Configuration::PIN_BUTTON_]=HIGH;manualControl.begin();
+    pinInputs[Configuration::PIN_BUTTON_]=LOW;
+    application=Application();application.service();mockMillis+=5;application.service();
     mapping(true,f,false,255);
     assert(messageStore.followerEnabled()==f&&EEPROM.updates.empty());
     assert(radio.tx.size()==1&&radio.tx[0][0]==RadioTransport::TOKEN_MANUAL);

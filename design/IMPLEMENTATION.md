@@ -123,6 +123,15 @@ Complete behavior that depends on multiple extracted classes. Implement and veri
 
 Integrate all mode transitions and priorities from the design: local editor affects the transmitter only and ignores the key and radio until commit; normal playback on each device is independent; ^ synchronizes only the message; transmitter manual entry is edge-triggered; slave local keying ignores radio traffic until physical reset without disabling the receiver; incomplete reception retains committed text and pauses output; persistent FAULT reports the cause on the console and requires investigation/reset.
 
+See [PHASE4_PLAN.md](PHASE4_PLAN.md) for the detailed sequence. Step 4.1
+(Application / ManualControl) is implemented: debounced edge-triggered entry,
+accepted-command priority, explicit mode ownership, editor key rebaselining,
+startup-held intent and reset-only slave local-key mode. Keep the legacy
+protocol and blocking receive in 4.1; step 4.3 replaces receive assembly and
+step 4.4 adds remote manual OFF/refresh/timeout. Host regression evidence is
+recorded in the detailed plan; target compilation and physical verification
+remain outstanding.
+
 Optional FR-14 (nice to have): drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern and leave normal signal outputs unchanged.
 
 Verify all mandatory functional requirements, including FR-12 (auxiliary controller and existing USB workflow), and the non-functional requirements in V7.md. Work through the detailed verification plans in each design document, with particular emphasis on:

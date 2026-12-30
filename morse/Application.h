@@ -24,17 +24,29 @@ public:
   void finishMessageEdit();
   void setManualOutput(bool value);
 
-  bool localKeyActive() const { return localKeyActive_; }
+  bool localKeyActive() const { return mode_ == Mode::LOCAL_KEY; }
 
 private:
-  bool serviceLocalKey();
+  enum class Mode : uint8_t {
+    PLAYBACK,
+    LOCAL_KEY,
+    LOCAL_SERIAL,
+    REMOTE_MANUAL,
+    EDITING,
+    PAUSED,
+    FAULT
+  };
+
+  void setMode(Mode mode);
+  void enterLocalKey();
+  void serviceLocalKey();
   void setManualKeyState(bool value);
   void serviceTransmitter();
   void serviceReceiver();
   void dispatchRadioPacket();
   void publishMessage();
 
-  bool localKeyActive_ = false;
+  Mode mode_ = Mode::PLAYBACK;
   bool syncAfterPause_ = false;
 };
 

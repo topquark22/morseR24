@@ -88,11 +88,34 @@ static void oneCase(int mask) {
   assert(radio.starts==(radioExpected?1:0));
 }
 
+static void startupKey(R role,bool early,bool late) {
+  pinInputs.fill(HIGH);pinWrites.fill(LOW);
+  if(role==R::STANDALONE) pinInputs[C::PIN_DISABLE_]=LOW;
+  if(role==R::SLAVE) pinInputs[C::PIN_XRMODE]=LOW;
+  pinInputs[C::PIN_BUTTON_]=early?LOW:HIGH;
+  EEPROM.data.fill(0xFF);
+  eepromUpdateHook=late?+[]{pinInputs[C::PIN_BUTTON_]=LOW;}: +[]{pinInputs[C::PIN_BUTTON_]=HIGH;};
+  setup();
+  eepromUpdateHook=nullptr;
+  assert(application.localKeyActive()&&!playbackEngine.enabled());
+  assert(outputController.logicalSignal()==late&&pinWrites[C::PIN_OUT_]==(late?LOW:HIGH));
+  assert(radio.tx.size()==(role==R::MASTER?1:0));
+  if(role==R::MASTER) assert(radio.tx[0][0]==RadioTransport::TOKEN_MANUAL&&radio.tx[0][4]==late);
+  if(role==R::SLAVE) assert(radio.listening);
+  mockMillis+=10;loop();
+  assert(application.localKeyActive()&&radio.tx.size()==(role==R::MASTER?1:0));
+}
+
 int main() {
   for(int mask=0;mask<256;mask++) {
     pid_t pid=fork(); assert(pid>=0);
     if(pid==0){ oneCase(mask); _Exit(0); }
     int status; assert(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==0);
   }
-  std::cout<<"256 complete startup configurations, all banks and runtime jumper changes passed\n";
+  for(R role:{R::MASTER,R::SLAVE,R::STANDALONE}) for(int state:{1,2,3}) {
+    pid_t pid=fork(); assert(pid>=0);
+    if(pid==0){ startupKey(role,state&1,state&2); _Exit(0); }
+    int status; assert(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==0);
+  }
+  std::cout<<"256 complete startup configurations, all banks, runtime jumper changes and 9 startup key cases passed\n";
 }

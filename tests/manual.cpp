@@ -34,11 +34,11 @@ static void checkLevel(int level) {
 static void field(int offset,uint32_t value) {
   for(int i=0;i<4;i++) EEPROM.data[offset+i]=(value>>(8*i))&255;
 }
-static void fixture(Role role,bool follower) {
-  pinInputs.fill(HIGH);
+static void fixture(Role role,bool follower,bool nonempty=true) {
+  pinInputs.fill(HIGH);manualControl.begin();
   application=Application();serialConsole=SerialConsole();
   selectConfiguration(role!=Role::STANDALONE,role!=Role::SLAVE);
-  EEPROM.data.fill(0xA5); EEPROM.data[0]='E'; EEPROM.data[1]=0;
+  EEPROM.data.fill(0xA5); EEPROM.data[0]=nonempty?'E':0; EEPROM.data[1]=0;
   field(240,100);field(244,3000);field(248,follower);
   bool initialized;assert(messageStore.begin(initialized)==nullptr&&!initialized);
   outputController.setErrorIndicator(false);outputController.setFollower(follower); outputController.setOutput(false);
@@ -48,17 +48,21 @@ static void fixture(Role role,bool follower) {
   serialAvailableHook=nullptr;radioWriteHook=nullptr;
 }
 static void checkKeySequence(Role role,bool follower,std::vector<int> sequence) {
-  fixture(role,follower); auto before=EEPROM.data;
-  // A queued receive remains untouched while local keying owns the output.
-  radio.rx.push_back(Packet{});
-  auto avail=radio.availabilityChecks,reads=radio.reads;
+  fixture(role,follower,false); auto before=EEPROM.data;
   mockMillis=UINT32_MAX-2;pinInputs[C::PIN_BUTTON_]=LOW;
   // Outgoing manual state must be reflected on the physical output first.
   radioWriteHook=[]{
     assert(pinWrites[C::PIN_OUT_]==pinInputs[C::PIN_BUTTON_]);
     assert(EEPROM.updates.empty());
   };
-  application.service();checkLevel(LOW);
+  application.service();checkLevel(HIGH);
+  assert(!application.localKeyActive());
+  mockMillis+=4;application.service();checkLevel(HIGH);
+  assert(!application.localKeyActive());
+  // A queued receive remains untouched from the moment keying takes over.
+  radio.rx.push_back(Packet{});
+  auto avail=radio.availabilityChecks,reads=radio.reads;
+  ++mockMillis;application.service();checkLevel(LOW);
   assert(application.localKeyActive());
   int prior=LOW;
   for(int level:sequence) {
@@ -72,7 +76,7 @@ static void checkKeySequence(Role role,bool follower,std::vector<int> sequence) 
   }
   radioWriteHook=nullptr;
   assert(application.localKeyActive()&&Serial.rx.empty());
-  assert(Serial.output=="Manual mode\n"&&playbackEngine.enabled());
+  assert(Serial.output=="Manual mode\n"&&!playbackEngine.enabled());
   assert(EEPROM.updates.empty()&&EEPROM.data==before);
   assert(radio.rx.size()==1&&radio.availabilityChecks==avail&&radio.reads==reads);
   changes={1}; prior=LOW;
@@ -87,21 +91,30 @@ static void checkKeySequence(Role role,bool follower,std::vector<int> sequence) 
   for(auto e:gpioEvents) if(std::get<1>(e)==C::PIN_OUT_) writes++;
   assert(writes==changes.size());
   assert(outputController.logicalSignal()==(sequence.back()==LOW));
-  assert(gpioReads.size()==2+3*sequence.size());
+  assert(gpioReads.size()==3+3*sequence.size());
   for(int p:gpioReads) assert(p==C::PIN_BUTTON_);
   assert(delays.empty());
   ++nCases;
 }
 static void rejectBounce() {
-  fixture(Role::MASTER,true);
+  fixture(Role::MASTER,true,false);
   mockMillis=UINT32_MAX-1;pinInputs[C::PIN_BUTTON_]=LOW;
-  application.service();checkLevel(LOW);
+  application.service();checkLevel(HIGH);
+  pinInputs[C::PIN_BUTTON_]=HIGH;application.service();checkLevel(HIGH);
+  mockMillis+=2;pinInputs[C::PIN_BUTTON_]=LOW;application.service();checkLevel(HIGH);
+  mockMillis+=4;application.service();checkLevel(HIGH);
+  assert(!application.localKeyActive()&&radio.tx.empty());
+  ++mockMillis;application.service();checkLevel(LOW);
   pinInputs[C::PIN_BUTTON_]=HIGH;application.service();checkLevel(LOW);
   mockMillis+=2;pinInputs[C::PIN_BUTTON_]=LOW;application.service();checkLevel(LOW);
   mockMillis+=6;application.service();checkLevel(LOW);
   assert(radio.tx.size()==1&&radio.tx[0][4]==1);
   assert(Serial.rx.empty()&&EEPROM.updates.empty());
   ++nCases;
+}
+static void key(int level) {
+  pinInputs[C::PIN_BUTTON_]=level;
+  application.service();mockMillis+=5;application.service();
 }
 static void command(const std::string& text) {
   for(char c:text) Serial.rx.push_back(c);
@@ -142,18 +155,26 @@ static void remote() {
   ++nCases;
 }
 static unsigned editorChecks;
-static void editorWhileKeying() {
-  fixture(Role::MASTER,true);
-  pinInputs[C::PIN_BUTTON_]=LOW;
-  application.service();checkLevel(LOW);
+static size_t editorReads;
+static int editorFinalLevel;
+static void editorWhileKeying(Role role,int initialLevel,int finalLevel) {
+  fixture(role,true);
+  key(LOW);checkLevel(LOW);
+  if(initialLevel==HIGH) {key(HIGH);checkLevel(HIGH);}
+  editorFinalLevel=finalLevel;
   radio.tx.clear();
   Serial.rx={'A'};
-  editorChecks=0;
+  editorChecks=0;editorReads=0;
   serialAvailableHook=[] {
     if(!Serial.rx.empty())return;
     assert(!outputController.logicalSignal()&&!playbackEngine.enabled());
     assert(radio.tx.empty()&&EEPROM.updates.empty()&&delays.empty());
+    if(editorChecks==0) editorReads=gpioReads.size();
+    assert(gpioReads.size()==editorReads);
+    pinInputs[C::PIN_BUTTON_]=editorChecks%2?LOW:HIGH;
+    mockMillis+=5;
     if(++editorChecks==20) {
+      pinInputs[C::PIN_BUTTON_]=editorFinalLevel;
       Serial.rx={'\n','\n'};
       serialAvailableHook=nullptr;
     }
@@ -162,36 +183,128 @@ static void editorWhileKeying() {
   assert(editorChecks==20&&!application.localKeyActive()&&Serial.rx.empty());
   assert(outputController.logicalSignal()&&playbackEngine.enabled()&&playbackEngine.state()==PlaybackEngine::State::MARK);
   assert(messageStore.messageLength()==1&&messageStore.message()[0]=='A');
-  assert(radio.tx.size()==2);
+  assert(radio.tx.size()==(role==Role::MASTER?2:0));
   for(auto p:radio.tx)assert(p[0]==RadioTransport::TOKEN_MESSAGE);
-  assert(delays==std::vector<uint32_t>{100});
+  assert(delays==(role==Role::MASTER?std::vector<uint32_t>{100}:std::vector<uint32_t>{}));
+  mockMillis+=10;application.service();assert(!application.localKeyActive());
+  delays.clear();radio.tx.clear();
+  key(HIGH);assert(!application.localKeyActive());
+  key(LOW);assert(application.localKeyActive());checkLevel(LOW);
   ++nCases;
 }
 static void keyTakeover() {
   fixture(Role::MASTER,true);
   application.service();
   assert(playbackEngine.state()==PlaybackEngine::State::MARK);
-  pinInputs[C::PIN_BUTTON_]=LOW;
-  application.service();
+  key(LOW);
   // Local keying interrupts playback without waiting for the repetition pause.
   checkLevel(LOW);
-  assert(application.localKeyActive());
-  pinInputs[C::PIN_BUTTON_]=HIGH;
+  assert(application.localKeyActive()&&!playbackEngine.enabled());
   command("^0");
   assert(Serial.rx.empty()&&!outputController.logicalSignal()&&!playbackEngine.enabled());
   assert(!application.localKeyActive()&&delays.empty());
+  mockMillis+=100;application.service();checkLevel(HIGH);
+  assert(!application.localKeyActive());
+  key(HIGH);assert(!application.localKeyActive());
+  key(LOW);assert(application.localKeyActive());checkLevel(LOW);
   ++nCases;
 
   for(bool enabled:{false,true}) {
     fixture(Role::SLAVE,false);
     playbackEngine.setEnabled(enabled);
     if(enabled) messageStore.clearMessage();
-    pinInputs[C::PIN_BUTTON_]=LOW;
-    application.service();
+    key(LOW);
     assert(application.localKeyActive());
     checkLevel(LOW);
+    key(HIGH);checkLevel(HIGH);
+    auto before=EEPROM.data;
+    auto avail=radio.availabilityChecks,reads=radio.reads;
+    for(int token:{RadioTransport::TOKEN_MESSAGE,RadioTransport::TOKEN_MANUAL,
+                  RadioTransport::TOKEN_SPEED,RadioTransport::TOKEN_PAUSE,
+                  RadioTransport::TOKEN_FOLLOWER,99}) {
+      Packet p{};p[0]=token;p[4]=1;radio.rx.push_back(p);
+    }
+    Serial.rx={'^','0','\n'};
+    mockMillis+=10000;application.service();checkLevel(HIGH);
+    assert(application.localKeyActive()&&!playbackEngine.enabled());
+    assert(radio.rx.size()==6&&radio.availabilityChecks==avail&&radio.reads==reads);
+    assert(Serial.rx.size()==3&&radio.tx.empty()&&EEPROM.data==before);
+    key(LOW);checkLevel(LOW);
+    assert(radio.rx.size()==6&&Serial.rx.size()==3);
     ++nCases;
   }
+}
+static void commandPriority(Role role) {
+  for(std::string action:{"^","^0","^1","", "A\n"}) {
+    fixture(role,true);
+    command("^0");
+    pinInputs[C::PIN_BUTTON_]=LOW;application.service();
+    mockMillis+=5;radio.tx.clear();
+    command(action);
+    assert(!application.localKeyActive());
+    mockMillis+=5;application.service();assert(!application.localKeyActive());
+    if(action=="^"||action=="^0"||action=="") assert(!outputController.logicalSignal());
+    if(action=="^1") assert(outputController.logicalSignal());
+    if(action=="^") assert(playbackEngine.state()==PlaybackEngine::State::MESSAGE_PAUSE&&radio.tx.empty());
+    else if(role==Role::MASTER) {
+      if(action=="^0"||action=="^1") assert(radio.tx.size()==1&&radio.tx[0][0]==RadioTransport::TOKEN_MANUAL);
+      else for(auto p:radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE);
+    }
+    key(HIGH);key(LOW);assert(application.localKeyActive()&&!playbackEngine.enabled());
+    ++nCases;
+  }
+  // Explicit resume while a local key is held must not allow level-triggered re-entry.
+  fixture(role,true);
+  key(LOW);radio.tx.clear();
+  command("^");
+  assert(!application.localKeyActive()&&!outputController.logicalSignal()&&radio.tx.empty());
+  mockMillis+=10;application.service();
+  assert(!application.localKeyActive()&&playbackEngine.state()==PlaybackEngine::State::MESSAGE_PAUSE);
+  key(HIGH);key(LOW);key(HIGH);
+  mockMillis+=messageStore.pauseDuration();application.service();
+  assert(application.localKeyActive()&&!outputController.logicalSignal());
+  for(auto p:radio.tx) assert(p[0]==RadioTransport::TOKEN_MANUAL);
+  ++nCases;
+  fixture(role,true,false);
+  key(LOW);radio.tx.clear();
+  command("^");
+  assert(!application.localKeyActive()&&playbackEngine.state()==PlaybackEngine::State::IDLE);
+  checkLevel(HIGH);
+  assert(radio.tx.size()==(role==Role::MASTER?1:0));
+  for(auto p:radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE);
+  mockMillis+=10;application.service();assert(!application.localKeyActive());
+  ++nCases;
+  // An invalid command completed on the same iteration must not suppress the key.
+  fixture(role,true,false);
+  pinInputs[C::PIN_BUTTON_]=LOW;application.service();mockMillis+=5;
+  command("^2");assert(application.localKeyActive());checkLevel(LOW);
+  ++nCases;
+}
+static void settingsWhileKeying(Role role) {
+  fixture(role,true);
+  key(LOW);checkLevel(LOW);
+  radio.tx.clear();
+  Serial.rx={'^'};application.service();
+  assert(application.localKeyActive());checkLevel(LOW);
+  key(HIGH);checkLevel(HIGH);
+  Serial.rx={'2','\n'};application.service();
+  assert(application.localKeyActive());checkLevel(HIGH);
+  key(LOW);checkLevel(LOW);
+  for(std::string input:std::vector<std::string>{"*s0","*s999999999999","^2",">2","*"+std::string(70,'9')}) {
+    auto before=EEPROM.data;
+    auto sent=radio.tx.size();
+    command(input);application.service();
+    assert(application.localKeyActive()&&EEPROM.data==before&&radio.tx.size()==sent);
+    checkLevel(LOW);
+  }
+  command("*s150");command("*p2000");command(">0");
+  assert(application.localKeyActive()&&!playbackEngine.enabled());
+  assert(messageStore.dotDuration()==150&&messageStore.pauseDuration()==2000&&!messageStore.followerEnabled());
+  checkLevel(LOW);
+  command(">1");checkLevel(LOW);
+  assert(application.localKeyActive());
+  key(HIGH);checkLevel(HIGH);
+  ++nCases;
 }
 int main() {
   pinWrites.fill(LOW);pinInputs.fill(HIGH);adcRaw=1023;
@@ -201,7 +314,10 @@ int main() {
 #endif
   gpioEvents.clear();beginManual();
   assert((gpioEvents==std::vector<std::tuple<char,int,int>>({{'M',C::PIN_BUTTON_,INPUT_PULLUP}})));
-  pinInputs[C::PIN_BUTTON_]=LOW;assert(pressed());pinInputs[C::PIN_BUTTON_]=HIGH;assert(!pressed());
+  pinInputs[C::PIN_BUTTON_]=LOW;manualControl.sampleKey();assert(!pressed());
+  mockMillis+=5;manualControl.sampleKey();assert(pressed()&&manualControl.keyDepressed());
+  pinInputs[C::PIN_BUTTON_]=HIGH;manualControl.sampleKey();assert(pressed());
+  mockMillis+=5;manualControl.sampleKey();assert(!pressed()&&manualControl.keyReleased());
   // Exhaustive debounced key patterns, serviced one pass at a time.
   for(Role role:{Role::MASTER,Role::STANDALONE,Role::SLAVE})for(bool follower:{false,true}) {
     for(unsigned len=1;len<=6;len++) for(unsigned mask=0;mask<(1U<<len);mask++) {
@@ -210,6 +326,10 @@ int main() {
       checkKeySequence(role,follower,seq);
     }
   }
-  rejectBounce();checkCommands(Role::MASTER);checkCommands(Role::STANDALONE);remote();keyTakeover();editorWhileKeying();
+  rejectBounce();checkCommands(Role::MASTER);checkCommands(Role::STANDALONE);remote();keyTakeover();
+  for(Role role:{Role::MASTER,Role::STANDALONE}) {
+    for(int initial:{LOW,HIGH}) for(int final:{LOW,HIGH}) editorWhileKeying(role,initial,final);
+    commandPriority(role);settingsWhileKeying(role);
+  }
   std::cout<<nCases<<" debounced key, serial and remote manual cases passed\n";
 }

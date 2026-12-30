@@ -50,7 +50,7 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 
 | Test | Coverage |
 | --- | --- |
-| startup | All 256 startup configurations, all message banks, and fixed-at-reset jumper configuration |
+| startup | All 256 startup configurations, all message banks, fixed-at-reset jumper configuration and startup-held key intent |
 | store | EEPROM layout, bounded reads, initialization, settings and staging/rollback |
 | fr05 | Timing validation, overflow and 32-bit phase bounds |
 | fr07, output | GPIO polarity, PWM/ADC, secondary output, and fault/status behaviour |
@@ -58,7 +58,7 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 | fr13, encoder | Morse and alternate encoding modes, byte classification, spacing and bounded encoding |
 | item1 | Phase 1 audit regression: editor, clear, persistence, radio and local manual output |
 | editor, serial, reset-repro | Command framing, line/message limits, truncation, blank-line commit/clear, follower commands and reset during entry |
-| manual | Cooperative debounced key handling, manual control and interruption |
+| manual | Cooperative debounced key handling, manual control and interruption, held-key/command priority, settings in key mode, editor ownership and reset-only slave key mode |
 | playback | Simulated-clock playback, cancellation, repeat/resume, rollover, concurrent serial/radio commands, idle-playback startup under continuous input, follower continuity and diagnostic backpressure |
 | radio-direct | Cached packets, byte order, receive rollback, role guards and message boundaries |
 | end-to-end | All 241 stored message lengths (0–240 bytes), transmission of exactly one empty terminator, reception and stable EEPROM on subsequent playback |
@@ -69,8 +69,9 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 The trace tests compare SHA-256 digests against `expected.sha256` rather
 than storing several megabytes of trace files. The playback/application
 references originate from the verified Phase 2 refactor and include the
-reviewed Phase 3 cooperative playback, status and idle-start changes; the
-radio references include the Phase 2 audit's duplicate-terminator correction.
+reviewed Phase 3 cooperative playback, status and idle-start changes, and the
+Phase 4.1 key-debouncer initialization and explicit playback ownership changes;
+the radio references include the Phase 2 audit's duplicate-terminator correction.
 The runner never changes the expected digests. If a trace fails, inspect
 the actual file in `tests/.build/<configuration>/` and compare it with a
 run of the known-good revision. Update the expected digests only after

@@ -94,7 +94,7 @@ int main(int argc,char**argv) {
     loop();record("service after commit");cycle();record("playback");
     // A held key takes over without waiting through the repetition pause.
     pinInputs[Configuration::PIN_BUTTON_]=LOW;
-    loop();record("key takeover");
+    loop();mockMillis+=5;loop();record("key takeover");
     pinInputs[Configuration::PIN_BUTTON_]=HIGH;queue("^0\n");loop();record("manual off");
   } else {
     cycle();record("initial playback");
