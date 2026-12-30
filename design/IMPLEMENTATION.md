@@ -169,7 +169,7 @@ not change the wire format, EEPROM, local slave key policy or output mapping.
 Host verification covers timeout, refresh and mode priority; physical cadence,
 timeout and key latency remain for 4.7.
 
-Optional FR-14 (nice to have): drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern and leave normal signal outputs unchanged.
+Step 4.5 implements optional FR-14 (nice to have): directly drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern (one 100 ms pulse for master, two for slave separated by a 100 ms LOW gap). Normal signal outputs, follower setting, standalone and fault behavior are unchanged. Host regressions verify the pulse traces and output isolation; physical verification remains pending.
 
 Verify all mandatory functional requirements, including FR-12 (auxiliary controller and existing USB workflow), and the non-functional requirements in V7.md. Work through the detailed verification plans in each design document, with particular emphasis on:
 

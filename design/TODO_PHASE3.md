@@ -167,11 +167,12 @@ Do not convert an operation to non-blocking merely to eliminate delay().
 
 ## Phase 4 — Optional improvement (not an audit defect)
 
-- [ ] FR-14 (nice to have): drive D7 HIGH during each existing successful-radio
+- [x] FR-14 (nice to have): drive D7 HIGH during each existing successful-radio
   startup beep, then LOW. Preserve the 100 ms master pulse and the two
   100 ms slave pulses separated by 100 ms LOW. Keep the startup operation
   blocking and leave D5/D3 unchanged. Verify both roles and retain
-  radio-disabled silence and FAULT behavior.
+  radio-disabled silence and FAULT behavior. Implemented in 4.5; host tests
+  verify D2/D7 levels during each delay. Physical verification remains pending.
   See [V7.md](V7.md) and [OUTPUT.md](OUTPUT.md).
 
 ## Outstanding verification (not additional audit defects)

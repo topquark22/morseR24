@@ -58,6 +58,13 @@ static void oneCase(int mask) {
   const std::vector<uint32_t> expectedDelays = !radioExpected ? std::vector<uint32_t>{} :
       tx ? std::vector<uint32_t>{100} : std::vector<uint32_t>{100,100,100};
   assert(delays==expectedDelays);
+  const std::vector<bool> expectedFollower = !radioExpected ? std::vector<bool>{} :
+      tx ? std::vector<bool>{true} : std::vector<bool>{true,false,true};
+  assert(delayFollowerLevels==expectedFollower && phases.size()==expectedDelays.size());
+  for(size_t i=0;i<phases.size();i++) {
+    assert(!std::get<0>(phases[i]) && std::get<1>(phases[i])==expectedFollower[i]);
+  }
+  assert(pinWrites[C::PIN_OUT2]==LOW && pinWrites[C::PIN_RED]==LOW);
   assert(configuration.role()==(radioExpected?(tx?R::MASTER:R::SLAVE):R::STANDALONE));
   assert(configuration.msgBankId()==bank && configuration.msgBankAddr()==bank*256);
   assert(messageStore.messageLength()==1 && messageStore.message()[0]=='A'+bank && messageStore.message()[1]==0);

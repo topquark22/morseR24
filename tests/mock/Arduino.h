@@ -51,6 +51,7 @@ struct SerialMock {
 extern SerialMock Serial;
 extern std::array<int,22> pinInputs, pinWrites;
 extern std::vector<uint32_t> delays;
+extern std::vector<bool> delayFollowerLevels;
 extern std::vector<int> gpioReads;
 extern std::vector<std::tuple<bool,bool,uint32_t>> phases;
 extern int adcRaw, adcReads;
@@ -62,6 +63,6 @@ inline void digitalWrite(int p, int v) { pinWrites.at(p)=v; gpioEvents.emplace_b
 inline int analogRead(int p) { ++adcReads; gpioEvents.emplace_back('R',p,adcRaw); return adcRaw; }
 inline void analogWrite(int p, int v) { pinWrites.at(p)=v; gpioEvents.emplace_back('A',p,v); }
 inline void pinMode(int p, int v) { gpioEvents.emplace_back('M',p,v); }
-inline void delay(uint32_t ms) { delays.push_back(ms); phases.emplace_back(pinWrites[3] == LOW, pinWrites[2] == HIGH, ms); }
+inline void delay(uint32_t ms) { delays.push_back(ms); delayFollowerLevels.push_back(pinWrites[7] == HIGH); phases.emplace_back(pinWrites[3] == LOW, pinWrites[2] == HIGH, ms); }
 inline char toUpperCase(char c) { return std::toupper((unsigned char)c); }
 inline char toLowerCase(char c) { return std::tolower((unsigned char)c); }

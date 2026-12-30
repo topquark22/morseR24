@@ -1,6 +1,6 @@
 # Phase 4 — Integration and verification: detailed implementation proposals
 
-Status: steps 4.1–4.4 implemented; subsequent steps remain proposals for review.
+Status: steps 4.1–4.5 implemented; subsequent steps remain proposals for review.
 
 Baseline: `PHASE3`, commit `9e50e06` on `v7`. Preserve the tag and `main`.
 The detailed requirements and architecture remain in [V7.md](V7.md),
@@ -711,9 +711,9 @@ status, but cannot declare the actual radio system fully verified.
 - 4.4: implemented and agreed: 100 ms refresh and 60 s remote watchdog,
   safe OFF refresh handling during assembly and synchronous single-packet
   TX retained pending hardware measurements. No automated retransmission.
-- 4.5: direct D7 startup pulse only.
+- 4.5: implemented; direct D7 startup pulses only, host verification complete.
 - 4.6–4.7: evidence and disposition for remaining audit items and any
   hardware-dependent decisions.
 
-Steps 4.1–4.4 are implemented; the remaining steps are proposals, not
-release authorization. The next step for detailed review and approval is 4.5.
+Steps 4.1–4.5 are implemented; the remaining steps are proposals, not
+release authorization. The next step for detailed review and approval is 4.6.

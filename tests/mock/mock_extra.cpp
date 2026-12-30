@@ -4,6 +4,7 @@ std::vector<std::tuple<char,int,int>> gpioEvents;
 uint32_t mockMillis=0;
 std::vector<int> gpioReads;
 std::vector<std::tuple<bool,bool,uint32_t>> phases;
+std::vector<bool> delayFollowerLevels;
 void (*serialAvailableHook)() = nullptr;
 void (*eepromUpdateHook)() = nullptr;
 void (*radioWriteHook)() = nullptr;

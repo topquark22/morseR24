@@ -59,10 +59,14 @@ void OutputController::setFollower(bool enabled) {
 void OutputController::blinkRadioStartup(bool transmitMode) {
   // visual indication that radio has started:
   // single blink for transmitter (master), double blink for receiver (slave)
+  digitalWrite(Configuration::PIN_OUT2, HIGH);
   blinkRedLED(100);
+  digitalWrite(Configuration::PIN_OUT2, LOW);
   if (!transmitMode) {
     delay(100);
+    digitalWrite(Configuration::PIN_OUT2, HIGH);
     blinkRedLED(100);
+    digitalWrite(Configuration::PIN_OUT2, LOW);
   }
 }
 

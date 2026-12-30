@@ -54,10 +54,10 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 
 | Test | Coverage |
 | --- | --- |
-| startup | All 256 startup configurations, all message banks, fixed-at-reset jumper configuration and startup-held key intent |
+| startup | All 256 startup configurations, all message banks, fixed-at-reset jumper configuration, D7 startup pulses and startup-held key intent |
 | store | EEPROM layout, bounded reads, initialization, settings and staging/rollback |
 | fr05 | Timing validation, overflow and 32-bit phase bounds |
-| fr07, output | GPIO polarity, PWM/ADC, secondary output, and fault/status behaviour |
+| fr07, output | GPIO polarity, PWM/ADC, secondary output, FR-14 startup pulses and fault/status behaviour |
 | fr10 | Startup faults, diagnostics, rollover, EEPROM preservation and radio error handling |
 | fr13, encoder | Morse and alternate encoding modes, byte classification, spacing and bounded encoding |
 | item1 | Phase 1 audit regression: editor, clear, persistence, radio and local manual output |
@@ -79,7 +79,8 @@ reviewed Phase 3 cooperative playback, status and idle-start changes, and the
 Phase 4.1 key-debouncer initialization and explicit playback ownership changes;
 the Phase 4.3 radio/application references incorporate the reviewed v7 wire
 format, 10 ms inter-frame waits, and cooperative receiver; playback and
-standalone traces are unchanged from 4.2.
+standalone traces are unchanged from 4.2. Phase 4.5 updates only master and
+slave setup records for the deliberate D7 startup writes.
 The runner never changes the expected digests. If a trace fails, inspect
 the actual file in `tests/.build/<configuration>/` and compare it with a
 run of the known-good revision. Update the expected digests only after

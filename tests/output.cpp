@@ -13,9 +13,6 @@ static void assertOff() {
 static void indicators(bool state) {
   assert(pinWrites[C::PIN_RED]==state && pinWrites[C::PIN_OUT2]==state);
 }
-static void onlyRed() {
-  for(auto event:gpioEvents) assert(std::get<1>(event)==C::PIN_RED && std::get<0>(event)=='D');
-}
 int main() {
   OutputController out;
   pinWrites.fill(-1); gpioEvents.clear(); adcReads=0;
@@ -41,16 +38,32 @@ int main() {
   // Held output still has the Phase 2 ADC behavior: no new sampling from idle fault service.
   int reads=adcReads; adcRaw=1023; mockMillis+=1000; gpioEvents.clear();
   assert(!out.serviceFault() && gpioEvents.empty() && adcReads==reads);
-  for(bool master:{false,true}) {
-    gpioEvents.clear(); delays.clear(); phases.clear();
+  // Radio startup is an initialization-only indication with primary output OFF.
+  out.setOutput(false);
+  const std::vector<std::tuple<char,int,int>> pulse={
+    {'D',C::PIN_OUT2,HIGH},{'D',C::PIN_RED,HIGH},
+    {'D',C::PIN_RED,LOW},{'D',C::PIN_OUT2,LOW}
+  };
+  for(bool follower:{false,true}) for(bool master:{false,true}) {
+    out.setFollower(follower);
+    gpioEvents.clear(); delays.clear(); phases.clear(); delayFollowerLevels.clear();
+    reads=adcReads;
     out.blinkRadioStartup(master);
-    onlyRed(); assert(out.logicalSignal() && pinWrites[C::PIN_OUT2]==HIGH && pinWrites[C::PIN_RED]==LOW);
+    auto expected=pulse;
+    if(!master) expected.insert(expected.end(),pulse.begin(),pulse.end());
+    assert(gpioEvents==expected && adcReads==reads);
+    assertOff(); indicators(false); assert(!out.logicalSignal());
     assert(delays==(master?std::vector<uint32_t>{100}:std::vector<uint32_t>{100,100,100}));
-    assert(gpioEvents.size()==(master?2:4));
-    assert(std::get<1>(phases[0]));
-    if(!master) assert(!std::get<1>(phases[1])&&std::get<1>(phases[2]));
+    assert(delayFollowerLevels==(master?std::vector<bool>{true}:std::vector<bool>{true,false,true}));
+    assert(phases.size()==delays.size());
+    for(size_t i=0;i<phases.size();i++) {
+      assert(!std::get<0>(phases[i]) && std::get<1>(phases[i])==delayFollowerLevels[i]);
+    }
+    // The next ordinary assertion must still use the unchanged follower setting.
+    out.setOutput(true); assert(out.logicalSignal()&&pinWrites[C::PIN_OUT2]==follower);
+    out.setOutput(false); assertOff(); indicators(false);
   }
-  out.setFollower(false); indicators(false); assert(out.logicalSignal());
+  out.setOutput(true); out.setFollower(false); indicators(false); assert(out.logicalSignal());
   // The communication-error pulse supersedes an informational blink, including across rollover.
   mockMillis=UINT32_MAX-500; delays.clear();
   out.startInvalidBlink(2000);
