@@ -15,4 +15,4 @@ On *B*:
 * Assert B_D6 HIGH ("release" code key on *A*)
 * Send data to *A* using B_D6, which is wired to the code key pin on *A*
 
-![auxiliary control example](aux.jpg)
+![auxiliary control example](aux_control.jpg)

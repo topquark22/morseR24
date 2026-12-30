@@ -2,7 +2,7 @@
 
 An Arduino sketch that converts text to Morse code and other formats, outputs to GPIO, and can transmit message to slave devices using an nRF24L01 radio.
 
-It can store up to 4 different messages of up to 240 characters each (selectable by jumpers.)
+It can store up to 4 different messages (selectable by jumpers), each containing up to 239 characters when entered via the serial monitor.
 
 ## Hardware requirements
 
@@ -14,9 +14,19 @@ Arduino Uno will work, but lacks support for PWM output.
 
 Install the RF24 library from TMRh20,Avamander version 1.4.7 or greater.
 
+Install [GPIOUtils](https://github.com/topquark22/GPIOUtils) version 2.4.4 or greater.
+
+The host-side [regression test harness](tests/README.md) can be run without Arduino hardware.
+
 ## Initialization
 
-Upload **morse/morse.ino**. The sketch will work initially with Arduino factory settings (EEPROM set to all 0xFF). If it is a used Arduino, the safest thing to is, upload **eeprom_reset/eeprom_reset.ino** first to reset the EEPROM. Then reupload **morse/morse.ino**.
+Upload **morse/morse.ino**. The sketch will work initially with Arduino factory settings (EEPROM set to all 0xFF). When a previously unused message bank is selected, it is initialized with an empty message and the default settings.
+
+When upgrading an existing morseR24 installation, upload the new sketch without erasing the EEPROM. The existing layout is preserved, and valid messages and settings in all 4 banks are retained.
+
+**Version 7 changes the radio protocol.** Upgrade all master and slave devices to version 7, as earlier versions are not compatible with the new protocol.
+
+**Do not run eeprom_reset/eeprom_reset.ino when upgrading or changing message banks.** This utility deliberately erases the entire EEPROM, including all stored messages and settings. Use it only if you intend to start afresh (for example, when repurposing an Arduino with unrelated EEPROM contents). Back up any data you wish to keep before running it, then reupload **morse/morse.ino**.
 
 ## Wiring
 
@@ -66,13 +76,13 @@ Support for A7 is detected at compile time depending on the characteristics of y
 - (Recommended:) Physically wire A7 to +5V (neighbouring pin). If A7 is left floating, you will get erratic results, and a warning is printed to the serial console at run time.
 - Define MORSER24_NO_PWM at compile time, by by editing `platform.local.txt` (in the same directory as `platform.txt`, typically `~/.arduino15/packages/arduino/hardware/avr/1.8.6/` for AVR boards) and adding `compiler.cpp.extra_flags=-DMORSER24_NO_PWM`
 
-If using PWM, connect A7 to a voltage divider. Unlike other settings, the pulse width can be adjusted in real time without a device reset.
+If using PWM, connect A7 to a voltage divider. Unlike jumper settings, the PWM duty can be adjusted without a device reset; a new setting takes effect on the next ON assertion.
 
 ### Code key switch
 
 Connect pin D6 to ground via a normally-open pushbutton switch.
 
-(Recommended:) Also connect D6 to ground via a 100nF (0.1 µF) ceramic capacitor. Together with the Arduino's internal pullup resistor and Schmitt-trigger input feature, this will provide 10ms-resolution debouncing of the switch.
+(Recommended:) Also connect D6 to ground via a 100nF (0.1 µF) ceramic capacitor. This provides hardware debouncing together with the Arduino's internal pullup resistor and Schmitt-trigger input feature. While keying, GPIOUtils also debounces subsequent key transitions in software (5 ms).
 
 ### Indicator LED
 
@@ -83,16 +93,27 @@ Connect a red LED from pin D2 via a current-limiting resistor to ground. This is
 This signal is available on D2.
 
 Single or double 1/10 second blink following reset:
-- If seen, radio is enabled and connected properly:
+- If seen, the local radio was initialized successfully:
   1. single blink: Device is in master mode.
-  2. double blink: Device is in slave mode.
-- If not seen, radio is disabled.
+  2. double blink: Device is in slave mode (100 ms between pulses).
+- D7 is asserted along with D2 during these startup pulses, regardless of the follower setting.
+- A successful standalone startup has no radio blink. A startup fault may also prevent these blinks.
+- Successful radio initialization does not establish that another device can receive the transmissions.
 
-Continuous fast blink:
-- Radio is enabled but not connected properly.
+Continuous fast blink (250 ms on, 250 ms off):
+- Radio initialization, connection or data rate configuration failed, or a radio hardware fault was confirmed during operation.
+- An initialized EEPROM bank contains an invalid dot duration, pause duration or follower setting.
 
 Solid red:
--  Slave mode is enabled and the radio is disabled. This is an unsupported configuration.
+- Slave mode is enabled and the radio is disabled. This is an unsupported configuration.
+- The configured radio channel or device ID is invalid.
+
+One-second red indication:
+- On a running slave, a rejected radio packet, failed message reception or remote manual-control timeout asserts the error indication for one second, even if no further packet arrives. Repeated errors during the indication do not extend it. Failed message reception and remote manual-control timeout leave playback paused, preserving the previous committed message; the end of the indication does not resume playback.
+
+Persistent faults inhibit normal output and report the specific cause as a `FAULT:` message in the serial monitor. Correct the cause and reset the device; there is no automatic recovery from a persistent fault.
+
+A local transmit failure is reported as `Radio TX failed` in the serial monitor. If the radio is still connected, this does not assert the status outputs or latch a fault. A confirmed radio hardware failure enters persistent FAULT.
 
 Short blink during message display:
 - Invalid character in the message. (**\*** will also be printed after the character in the serial monitor.)
@@ -101,19 +122,23 @@ Short blink during message display:
 
 Pin D7 serves two functions: As a code output, and a status output. In most cases you would connect it to a buzzer, which helps to monitor the unit if (say) it is located in another room.
 
-- As a code output, it is turned off normally. It is enabled and disabled using the '>' commands (see **message entry** below.) This setting is persisted to the EEPROM. This output does not use PWM.
+- As a code output, it is disabled by default in a new message bank. It is enabled and disabled using the '>' commands (see **message entry** below.) This setting is persisted to the EEPROM. This output does not use PWM.
 
-- As a status output, in case of an error that activates the primary status output on D2, pin D7 is also activated. This helps to alert on error conditions.
+- As a status output, pin D7 is activated along with D2 for radio startup blinks, persistent faults, radio reception errors and remote manual-control timeout, regardless of the follower setting. Invalid-character blinks use D2 only.
 
 ## Manual mode
 
-Pressing and holding the pushbutton enters manual mode. The button will subsequently act as a code key for manual input.
+Pressing the pushbutton (or holding it during startup) enters local manual mode. The button then acts as a code key: pressing it turns the output on, and releasing it turns the output off without leaving manual mode.
 
-In order to exit manual mode on the transmitter, you can reset it; but this will not resume message display on the receiver. To do this, either enter a new message, or use the '^' command to retransmit the message and restart display on the receiver.
+On the transmitter, use the '^' command or enter a new message to resume playback, or reset the device. Resetting the transmitter alone does not resume playback on the slave. The '^0' and '^1' commands switch to serial manual control; timing and secondary output commands do not exit local manual mode.
+
+On the slave, local manual mode ignores all radio and serial commands until physical reset. Remote manual mode, initiated by the master, can be superseded by a new message or the '^' synchronization command.
 
 ## Radio configuration
 
 If not using a radio, see **standalone mode** below.
+
+Radio communication is one-way, with no acknowledgments or automatic retransmissions. A successful transmission does not guarantee receipt. If a message or setting is lost, resend it using the corresponding command.
 
 ### Channel setting
 
@@ -171,7 +196,7 @@ If not using a radio:
 
 For master mode, leave pin D8 unconnected.
 
-Simply starting or resetting the master will *not* initiate a transmission and does not update the message displayed by the slave, *even though the master may be actively displaying a message.* So it is possible for the two devices to be out-of-sync.
+Simply starting or resetting the master with the code key released will *not* initiate a transmission and does not update the message displayed by the slave, *even though the master may be actively displaying a message.* So it is possible for the two devices to be out-of-sync.
 
 ### Message entry
 
@@ -181,7 +206,11 @@ Connect to computer via USB.
 
 To transmit (synchronize) the current message from the master to the slave, use the **^** command.
 
-To enter a new message, input text in the serial monitor console. The maximum message length is 240 characters. It accepts multiple lines (as the serial input buffer can only accept 63 characters at a time) and concatenates them together. The partial message is displayed followed by a '<' symbol indicating that more text can be entered. Enter a blank line to commit the message.
+Set the serial monitor to send a line ending (LF, CR or CRLF). The "No line ending" setting is not supported.
+
+To enter a new message, input text in the serial monitor console. The maximum message length for new serial input is 239 characters (239 data bytes plus a terminating zero byte in EEPROM). Existing valid legacy messages occupying all 240 bytes of the message area are still supported. It accepts multiple lines and concatenates them together. A text line longer than 63 characters is truncated to its first 63 characters, with a warning; the remaining characters on that line are discarded. Overlong commands are rejected. If the message reaches 239 characters, any excess text is discarded with a capacity warning; further nonempty lines are ignored. The retained message is displayed followed by a '<' symbol. Enter a blank line to commit the message, including when it is full. If a blank line is the first line of entry (including after an input error has restarted entry), it clears the stored message and exits the editor.
+
+While entering a message, the transmitter stops its local output and sends no radio packets until commit. The slave continues independently.
 
 The following in-line characters will cause the text to be interpreted in several different ways:
 
@@ -198,9 +227,11 @@ The following commands entered on the serial monitor allow manual control of the
 
 - **^0** turns the GPIO output D5 off, and inverted D3 on
 - **^1** turns the GPIO output D5 on, and inverted D3 off
-- **^**  sync slave with master and resume display
+- **^**  wait the configured inter-message pause, sync slave with master and resume display (an empty message synchronizes immediately)
 
-(To resume display on the slave without retransmitting the message, you must reset the slave.)
+In master mode, manual output commands and code-key changes are sent to the slave, with the current manual state refreshed every 100 ms. A remotely asserted output on the slave returns to OFF and playback remains paused after one minute without an eligible ON update. A fresh explicit ON command (not a refresh alone) can reassert it; successful message reception or reset with the code key released resumes normal playback.
+
+When leaving an asserted manual state using '^', the master first sends a manual OFF command, then waits the configured pause before synchronizing the stored message (immediately if empty). This does not synchronize timing or follower settings. To resume display on the slave without retransmitting the message, reset the slave.
 
 ### Secondary output control
 
@@ -209,7 +240,7 @@ The following commands allow control of data output to pin D7. This is initially
 - **>0** turns output follower off
 - **>1** turns output follower on
 
-This setting is persisted in the EEPROM and will persist over a device reset.
+This setting is persisted in the EEPROM and will persist over a device reset. In master mode, the setting is also transmitted to the slave. Changing it does not restart the message on either device.
 
 ### Change timings
 
@@ -218,7 +249,15 @@ The timings can be changed using the "star commands." For example:
 - **\*s100** changes the dot length to 100 ms
 - **\*p3000** changes the inter-message pause to 3000 ms
 
-The command will be transmitted to the slave. Issuing one of these commands will interrupt and restart any broadcast in progress.
+Timing values are specified in whole milliseconds. The default dot duration is 100 ms and the default inter-message pause is 3000 ms.
+
+For new timing settings:
+
+- The dot duration and inter-message pause must both be at least 1 ms.
+- The maximum dot duration is 357,913,941 ms (to prevent overflow of a 12-dot phase); the maximum pause is 4,294,967,295 ms.
+- Each setting is validated independently. Out-of-range or overflowing values are rejected without changing or saving the settings.
+
+Accepted settings are saved to EEPROM and, in master mode, transmitted to the slave. If message playback is active, a speed or pause change restarts it from the beginning after the resulting inter-message pause; changing a timing setting does not by itself resume a suspended message. The slave validates the received value independently of its other timing setting. A rejected command on the master is not transmitted. Previously stored, usable legacy timings are retained.
 
 ## Slave (receiver) mode
 
@@ -244,4 +283,4 @@ Similarly, the inverted output D3 could be used to drive a P-channel MOSFET such
 
 ### Auxiliary control
 
-By utilizing test mode, a device *A* running *morseR24* can be used as an auxiliary radio from a secondary device *B* running different code. See [aux](aux/) for a simple example.
+By utilizing test mode, a device *A* running *morseR24* can be used as an auxiliary radio from a secondary device *B* running different code. See [aux_control](aux_control/) for a simple example.
