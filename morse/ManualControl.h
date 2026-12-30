@@ -13,8 +13,8 @@ public:
 
   bool beginKeyMode();
   void sampleKey();
-  bool buttonDepressed() const;
-  bool buttonReleased() const;
+  bool keyDepressed() const;
+  bool keyReleased() const;
 
 private:
   Debounce key_{Configuration::PIN_BUTTON_, INPUT_PULLUP, 5};

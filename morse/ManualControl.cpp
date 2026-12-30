@@ -25,10 +25,10 @@ void ManualControl::sampleKey() {
   key_.read();
 }
 
-bool ManualControl::buttonDepressed() const {
+bool ManualControl::keyDepressed() const {
   return key_.fell();
 }
 
-bool ManualControl::buttonReleased() const {
+bool ManualControl::keyReleased() const {
   return key_.rose();
 }

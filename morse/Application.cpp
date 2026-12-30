@@ -244,9 +244,9 @@ bool Application::serviceLocalKey() {
   }
 
   manualControl.sampleKey();
-  if (manualControl.buttonDepressed()) {
+  if (manualControl.keyDepressed()) {
     setManualKeyState(true);
-  } else if (manualControl.buttonReleased()) {
+  } else if (manualControl.keyReleased()) {
     setManualKeyState(false);
   }
   // Preserve the legacy exit on pending serial input until mode-policy integration.
