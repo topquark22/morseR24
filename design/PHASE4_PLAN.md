@@ -1,6 +1,6 @@
 # Phase 4 — Integration and verification: detailed implementation proposals
 
-Status: steps 4.1–4.5 implemented; 4.6 software audit performed with follow-up as recorded below. Step 4.7 physical verification remains.
+Status: steps 4.1–4.6 implemented/audit closed; ten essential Step 4.7 hardware checks passed. See [V7_TEST_RESULTS.md](V7_TEST_RESULTS.md) for results and deferred characterization.
 
 Baseline: `PHASE3`, commit `9e50e06` on `v7`. Preserve the tag and `main`.
 The detailed requirements and architecture remain in [V7.md](V7.md),
@@ -679,6 +679,10 @@ merge as part of this software audit.
 
 ## 9. Step 4.7 — Physical hardware verification and release readiness
 
+The original detailed test plan below is retained. The ten essential physical
+tests passed; actual results, audited dispositions and deferred measurements
+are recorded in [V7_TEST_RESULTS.md](V7_TEST_RESULTS.md).
+
 Working hardware is a prerequisite for this step, not for 4.1–4.6.
 Troubleshoot the old radio-link failure separately; establish a known-good
 one-way RF link before interpreting a Phase 4 radio failure. Record physical
@@ -735,10 +739,14 @@ status, but cannot declare the actual radio system fully verified.
   - Item 5 (slave follower diagnostics): fixed with bounded confirmation
     and regression tests; no change to radio or playback behavior.
   - Item 7: design documentation reconciled with implementation.
-- 4.7: physical verification and target build/resource measurements remain.
-  The user has confirmed working message delivery, remote manual control
-  and slave startup beeps; intermittent radio packet loss is a separate
-  hardware investigation. Do not equate host regression success with
-  complete physical verification.
+  - Follow-up: consistent bounded slave speed/pause and explicit manual SET
+    diagnostics, with regression coverage; refresh packets remain silent.
+- 4.7: ten essential physical tests passed, including the actual auxiliary
+  controller, maximum-length transfer, EEPROM persistence/bank selection and
+  the remote manual-control timeout and explicit recovery. Near-final Nano
+  build recorded. All software audit items closed; exact target/resource,
+  GPIO/PWM and timing instrumentation, fault injection and other deferred
+  physical checks are documented in [V7_TEST_RESULTS.md](V7_TEST_RESULTS.md).
+  Intermittent packet loss remains a separate hardware-link investigation.
 
 No release or merge is authorized by this plan.

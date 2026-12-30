@@ -1,12 +1,14 @@
 # TODO_PHASE3
 
+**Closed — all implementation/audit items resolved or given an agreed disposition.** [V7_TEST_RESULTS.md](V7_TEST_RESULTS.md) records the ten passing essential hardware tests, host regression evidence, final audit dispositions and deferred characterization. The original findings and acceptance criteria remain below for reference.
+
 Outstanding findings from the Phase 3 final audit of `v7` (after the audit
 fixes, commit `e61def9`), together with unresolved findings and verification
 work carried forward from [TODO_PHASE2.md](TODO_PHASE2.md) and
 [TODO_PHASE1.md](TODO_PHASE1.md). Original audit item numbers and previously
 recorded severities are retained, with the originating phase identified.
 
-Resolve these items in Phase 4 according to [IMPLEMENTATION.md](IMPLEMENTATION.md).
+These items were addressed in Phase 4 according to [IMPLEMENTATION.md](IMPLEMENTATION.md).
 The chronological technical-debt resolution plan remains in
 [LONG_PASTA.md](LONG_PASTA.md). Preserve the EEPROM layout, serial workflow,
 fixed-at-reset jumper configuration and one-way radio operation.
@@ -15,11 +17,11 @@ fixed-at-reset jumper configuration and one-way radio operation.
 
 | Item | Finding | Disposition |
 | --- | --- | --- |
-| 1 | One-second communication-error indication | Implemented with GPIOUtils OneShotEvent in `0f056a8`; physical verification pending (Phase 1 item 5 below). |
+| 1 | One-second communication-error indication | Implemented with GPIOUtils OneShotEvent in `0f056a8`; functional remote manual timeout indication verified (item 8); further characterization deferred. |
 | 2 | Periodic A7 sampling and live PWM adjustment | Won't fix (unnecessary). Reverted in `1399d79`; retain sampling on each ON assertion and hold duty during a sustained ON. |
-| 3 | Unnecessary idle-playback gating | Implemented in `e61def9`; host regressions passed. Physical service-latency verification pending. |
-| 4 | Blocking legacy message reception | Implemented in step 4.3; physical verification pending. |
-| 5 | Single-packet RF24 write latency | Hardware verification pending; no software change proposed unless measurements justify it. |
+| 3 | Unnecessary idle-playback gating | Implemented in `e61def9`; host regressions passed. Functional playback/interrupt responsiveness verified; measured service latency deferred. |
+| 4 | Blocking legacy message reception | Implemented in step 4.3; 239-character transfer verified physically, fault injection host-tested. |
+| 5 | Single-packet RF24 write latency | Deferred characterization; functional control commands and keying passed. No software change unless measured latency justifies it. |
 | 6 | Documentation reconciliation | Completed in the updates to IMPLEMENTATION.md and LONG_PASTA.md accompanying the audit fixes. |
 
 Retain the agreed synchronous exceptions: startup indications, persistent
@@ -70,11 +72,12 @@ Do not convert an operation to non-blocking merely to eliminate delay().
 - Design: [RADIO.md](RADIO.md), [PLAYBACK.md](PLAYBACK.md),
   [LONG_PASTA.md](LONG_PASTA.md), LP-06, LP-10 and LP-11.
 
-## Phase 4 — Outstanding service and hardware verification
+## Phase 4 — Service and hardware verification close-out
 
 ### Phase 3 item 5 — Single-packet RF24 write latency
 
-- [ ] Establish working radio communication, then measure the elapsed time of
+- [x] Established working radio communication and verified commands and remote keying.
+- **Deferred verification:** Measure the elapsed time of
   radio.write() for a single control packet, including local TX failure on
   otherwise functioning hardware. Record its impact on the Morse waveform,
   key/control service and normal service-loop latency. Use the agreed radio
@@ -85,7 +88,7 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   packet, which could extend an active mark or gap. Manual commands and timing
   changes have their existing mode/timing actions; whole-message sends are rare
   and do not need to preserve the master's ongoing waveform.
-- Disposition: hardware verification pending, no software change proposed now.
+- Disposition: functional communication verified; detailed latency characterization deferred. No software change proposed.
   Revisit the time-critical TX mechanism if measured latency or failure
   behavior warrants it, or if required by the integrated Phase 4 mode policy.
   Do not introduce an unverified asynchronous RF24 driver in Phase 3.
@@ -96,8 +99,8 @@ Do not convert an operation to non-blocking merely to eliminate delay().
 - [x] Implement the one-second indication using GPIOUtils OneShotEvent. Host
   regressions cover expiry, coalescing, rollover, follower restoration and
   persistent fault precedence.
-- [ ] Verify timely service on the actual circuits, including during radio
-  reception and normal concurrent activities.
+- [x] Remote manual timeout/error indication and recovery verified on the actual circuits (hardware test 8).
+- **Deferred verification:** characterize transient indications under other injected radio reception errors and concurrent activities.
 - Acceptance: restore the current follower state after one second without
   needing another packet; repeated errors coalesce without renewing the indication. Do not
   automatically resume playback after failed reception. Persistent faults
@@ -109,7 +112,8 @@ Do not convert an operation to non-blocking merely to eliminate delay().
 - [x] Address the normal-playback blocking cause in steps 3.3–3.4 and 3.6:
   cooperative playback and bounded ordinary command parsing, with best-effort
   playback-character logging. Keep the exclusive blocking message editor.
-- [ ] Exercise the finite AVR UART buffer on hardware at 9600 baud. Measure
+- [x] Normal editor/commands and maximum-length message verified on hardware.
+- **Deferred verification:** exercise the finite AVR UART buffer on hardware at 9600 baud. Measure
   RX service latency and throughput during long marks, gaps and repetition
   pauses; test split and consecutive LF, CR and CRLF lines.
 - Reproduction: if the usual 63-byte usable AVR RX buffer fills with data
@@ -134,7 +138,7 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   independently of playback and validate ordinary controls before cancelling
   playback. Host regressions cover partial, malformed and rejected commands,
   follower continuity and accepted interruptions.
-- [ ] Verify waveform/cursor continuity on the actual master, standalone and
+- **Deferred verification:** measure waveform/cursor continuity on the actual master, standalone and
   slave under partial, malformed, overlong and out-of-range commands and
   invalid unrelated radio packets. Verify unchanged settings, EEPROM and
   transmitted settings, with appropriate diagnostic/status indications.
@@ -143,7 +147,7 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   slave local-key mode ignores USB input and all radio traffic until reset.
   Host tests cover edge-triggered take-over, command priority and editor exit
   (LP-02, LP-03). User confirmed slave-key takeover, ignored incoming message
-  and reset-only exit on actual hardware. Other physical mode checks remain.
+  and reset-only exit on actual hardware. Essential manual/editor/remote control and recovery checks subsequently passed.
 - Acceptance: neither rejected nor incomplete ordinary control input causes
   cancellation/restart, cursor reset, a new pause, output ownership change,
   EEPROM writes or setting transmission. Preserve explicit mode-changing
@@ -158,11 +162,8 @@ Do not convert an operation to non-blocking merely to eliminate delay().
 - [x] Remove the post-editor skip flag and complete-command idle gate. The
   playback engine is serviced after ordinary console processing even when
   a command completes or is rejected; it determines whether to advance.
-- [ ] Confirm on hardware that playback starts after publication of a
-  nonempty committed message without waiting for an idle console iteration,
-  and that continuous ordinary input does not starve playback or reset its
-  cursor. An empty message stays idle; manual output, fault inhibition and
-  explicit pause/resume behavior are unchanged.
+- [x] Functional playback following publication of a nonempty message verified on hardware.
+- **Deferred verification:** instrument continuous ordinary input on actual UART hardware to measure service under sustained load. Host tests cover idle-start and continuous/rejected command handling.
 - Design: [PLAYBACK.md](PLAYBACK.md), [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 ## Phase 4 — Optional improvement (not an audit defect)
@@ -172,46 +173,23 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   100 ms slave pulses separated by 100 ms LOW. Keep the startup operation
   blocking and leave D5/D3 unchanged. Verify both roles and retain
   radio-disabled silence and FAULT behavior. Implemented in 4.5; host tests
-  verify D2/D7 levels during each delay. User confirmed the slave startup beeps; remaining physical verification is pending.
+  verify D2/D7 levels during each delay. User confirmed both master and slave startup indications; precise pulse widths and separate startup RF capture were not measured.
   See [V7.md](V7.md) and [OUTPUT.md](OUTPUT.md).
 
-## Outstanding verification (not additional audit defects)
+## Final verification disposition (not additional audit defects)
 
-- [ ] Compile the Phase 3 firmware and subsequent changes for classic Nano
-  (PWM and no-PWM) and Uno against the required library versions, including
-  GPIOUtils 2.4.4. Record flash and static SRAM usage and assess stack
-  headroom. The initial Nano baseline was 16,476 bytes of program storage
-  and 883 bytes of static SRAM; the reported PHASE1 Nano build was 13,162
-  bytes and 638 bytes, respectively. Earlier intermediate builds do not
-  substitute for final target verification.
-- [ ] Complete physical GPIO/PWM checks (including inverted output and
-  follower), manual key debounce/timing, Morse and alternate-mode waveforms,
-  interruption latency and status/rollover behavior. D2/D5 and several
-  intermediate Phase 2 changes were tested on hardware; full PWM and
-  inverted-output verification remains outstanding. Verify on-demand PWM
-  adjustment at the next ON assertion; continuous live sampling is not a
-  requirement.
-- [ ] Verify EEPROM compatibility, settings and message persistence across all
-  four banks, including physical reset/upgrade, full-area legacy messages,
-  and incomplete serial/radio edits. Verify no unintended writes or migration.
-- [ ] Exercise serial framing, truncation, commit/clear and ordinary commands
-  under real UART load, including the remaining delimiter-loss scenario.
-- [x] Restore radio connectivity on the existing circuits (user reported
-  success after correcting the A5 jumper in separate link diagnostics).
-- [ ] Test master/slave transport, synchronization, receive rollback, control
-  packets, follower continuity and fault diagnostics on the restored link.
-  User reports working v7 radio communication after 4.3; full physical
-  boundary/loss/recovery and timing verification remains outstanding.
-- [x] Implement remote manual refresh and timeout in step 4.4; host tests
-  exercise loss, deadline/rollover, editor silence and mode priority.
-- [ ] Verify the agreed Phase 4 mode policy, remote manual-control refresh
-  and one-minute timeout, radio/control service latency, auxiliary controller
-  (FR-12) and existing USB workflow as specified in the implementation plan.
-  Close the remaining technical-debt items in LONG_PASTA.md only after
-  their applicable verification.
-- [ ] Run the checked-in [host regression harness](../tests/README.md) after
-  each subsequent implementation step; update assertions and reference trace
-  digests only for reviewed, intentionally changed behavior.
+- [x] Near-final Nano build measured (17,094 bytes flash, 990 bytes static RAM).
+- [x] Functional GPIO, startup, message playback, code-key takeover, editor,
+  follower/timing commands, EEPROM persistence/bank selection, restored radio
+  link, maximum-length message transfer, remote manual refresh/timeout and
+  auxiliary controller tested successfully on actual circuits.
+- [x] All final host regressions and reviewed trace comparisons passed.
+- Deferred characterization (not marked passed): exact final AVR builds,
+  stack margin, D3 inversion and adjustable PWM, waveform and RF latency,
+  UART saturation and delimiter-loss, legacy EEPROM byte dumps and deliberate
+  physical fault injection. See the detailed list in section 4 of
+  [V7_TEST_RESULTS.md](V7_TEST_RESULTS.md). All software audit items are closed;
+  this additional work is not an open refactoring task.
 
 The final Phase 3 firmware at `e61def9` passed all 16 assertion suites per
 configuration (including 495 cooperative playback cases) and all 15 reference

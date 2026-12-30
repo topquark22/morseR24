@@ -1,6 +1,6 @@
 # morseR24 v7 — Implementation plan
 
-Status: Phases 1–3 and steps 4.1–4.5 implemented; Phase 4 software audit performed, follow-up and physical verification remain.
+Status: Phases 1–4 implemented; software audit closed and ten essential hardware checks passed. See [V7_TEST_RESULTS.md](V7_TEST_RESULTS.md) for evidence and deferred characterization.
 Parent design: [V7.md](V7.md), especially sections 2, 4.1 and 11.
 Development branch: `v7`
 
@@ -169,11 +169,13 @@ not change the wire format, EEPROM, local slave key policy or output mapping.
 Host verification covers timeout, refresh and mode priority; physical cadence,
 timeout and key latency remain for 4.7.
 
-Step 4.5 implements optional FR-14 (nice to have): directly drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern (one 100 ms pulse for master, two for slave separated by a 100 ms LOW gap). Normal signal outputs, follower setting, standalone and fault behavior are unchanged. Host regressions verify the pulse traces and output isolation; user verified the slave startup beeps; the remaining physical checks are pending.
+Step 4.5 implements optional FR-14 (nice to have): directly drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern (one 100 ms pulse for master, two for slave separated by a 100 ms LOW gap). Normal signal outputs, follower setting, standalone and fault behavior are unchanged. Host regressions verify the pulse traces and output isolation; user verified master and slave startup beeps; pulse-width measurements remain deferred.
 
-Step 4.6 software audit: items 1 (EEPROM utility documentation) and 4 (auxiliary startup example) are Won't fix; item 2 (receive inactivity deadline after the RF read) is fixed with regression tests; items 3 and 6 (README) and 7 (design documentation) are addressed. Item 5 (slave follower diagnostics) is fixed: report accepted follower settings using the existing bounded receive diagnostic helper; regression tests cover both values, same-value resends and full UART buffers. Step 4.7 physical verification and target resource measurements remain outstanding.
+Step 4.6 software audit: items 1 (EEPROM utility documentation) and 4 (auxiliary startup example) are Won't fix; item 2 (receive inactivity deadline after the RF read) is fixed with regression tests; items 3 and 6 (README) and 7 (design documentation) are addressed. Item 5 (slave follower diagnostics) is fixed: report accepted follower settings using the existing bounded receive diagnostic helper; regression tests cover both values, same-value resends and full UART buffers. Post-audit slave speed/pause and explicit manual SET diagnostics were made consistent with the follower diagnostics; refresh packets remain silent.
 
-Verify all mandatory functional requirements, including FR-12 (auxiliary controller and existing USB workflow), and the non-functional requirements in V7.md. Work through the detailed verification plans in each design document, with particular emphasis on:
+Step 4.7: all ten essential hardware tests passed, including the actual auxiliary controller and remote manual-control refresh/timeout/recovery. The user reported a near-final Nano build of 17,094 bytes flash and 990 bytes static RAM. See [V7_TEST_RESULTS.md](V7_TEST_RESULTS.md) for the final hardware/host results, audit close-out and deferred physical characterization. The final firmware passed all host regressions; unperformed physical tests are not marked passed.
+
+The original verification scope covers all mandatory functional requirements, including FR-12 (auxiliary controller and existing USB workflow), and the non-functional requirements in V7.md. The actual results and remaining characterization are recorded in V7_TEST_RESULTS.md. The detailed plans cover:
 
 - Reproducible Nano and Uno builds with the tested minimum dependencies; actual flash, static SRAM and stack headroom.
 - Byte-for-byte EEPROM compatibility across all four valid initialized banks, physical reset and firmware upgrade; no unintended writes, migration or defaults substitution.

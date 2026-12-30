@@ -1,5 +1,7 @@
 # TODO_PHASE2
 
+**Closed — historical audit snapshot.** See [V7_TEST_RESULTS.md](V7_TEST_RESULTS.md) for the final disposition of every item, successful physical tests and deferred verification. Unchecked boxes in this historical record describe work outstanding at the time of the audit, not active implementation TODOs.
+
 Outstanding findings from the Phase 2 final audit of `v7` (audited commit
 `b304b79`), together with the unresolved findings and verification work carried
 forward from [TODO_PHASE1.md](TODO_PHASE1.md). Original audit item numbers and

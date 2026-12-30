@@ -1,6 +1,6 @@
 # morseR24 v7 — Radio Protocol
 
-Status: codec and transport integrated in steps 4.2–4.3; remote manual refresh/timeout implemented in 4.4 (physical timing verification pending)
+Status: integrated v7 transport and remote manual control; physical message delivery, explicit manual control and one-minute timeout/recovery passed. Detailed RF timing and packet-fault characterization remain deferred (see [V7_TEST_RESULTS.md](V7_TEST_RESULTS.md)).
 Parent design: [V7.md](V7.md), especially sections 3, 6, 7 and 9.
 Related design: [PLAYBACK.md](PLAYBACK.md)
 Development branch: `v7`
