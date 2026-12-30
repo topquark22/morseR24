@@ -155,8 +155,13 @@ bool Application::setSpeed(uint32_t t_dot_ms, Source source) {
     playbackEngine.cancelCycle();
   }
   messageStore.setSpeed(t_dot_ms);
-  serialConsole.print(F("-- speed set to "));
-  serialConsole.println(messageStore.dotDuration());
+  if (source == Source::SERIAL_INPUT || serialConsole.canWrite(48)) {
+    if (source == Source::RADIO_PACKET) {
+      serialConsole.println();
+    }
+    serialConsole.print(F("-- speed set to "));
+    serialConsole.println(messageStore.dotDuration());
+  }
   if (source == Source::SERIAL_INPUT) {
     checkTransmission(radioTransport.transmitControl(Type::SPEED, messageStore.dotDuration()));
   }
@@ -178,8 +183,13 @@ bool Application::setPause(uint32_t t_pause_ms, Source source) {
     playbackEngine.cancelCycle();
   }
   messageStore.setPause(t_pause_ms);
-  serialConsole.print(F("-- pause set to "));
-  serialConsole.println(messageStore.pauseDuration());
+  if (source == Source::SERIAL_INPUT || serialConsole.canWrite(48)) {
+    if (source == Source::RADIO_PACKET) {
+      serialConsole.println();
+    }
+    serialConsole.print(F("-- pause set to "));
+    serialConsole.println(messageStore.pauseDuration());
+  }
   if (source == Source::SERIAL_INPUT) {
     checkTransmission(radioTransport.transmitControl(Type::PAUSE, messageStore.pauseDuration()));
   }

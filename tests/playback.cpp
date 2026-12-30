@@ -370,6 +370,52 @@ static void timingChange(Role role) {
   assert(delays.empty());
   ++cases;
 }
+static void timingDiagnostics() {
+  for (bool speed : {false, true}) {
+    for (bool manual : {false, true}) {
+      for (uint32_t value : {speed ? 300U : 6000U, speed ? UINT32_MAX / 12 : UINT32_MAX}) {
+        for (int txSpace : {0, 47, 48, 64}) {
+          fixture(Role::SLAVE, "TE", true);
+          enterPhase(State::MARK);
+          if (manual) {
+            radio.rx.push_back(radioControl(Type::MANUAL_SET, 1));
+            application.service();
+          }
+          const auto before = EEPROM.data;
+          const auto display = Serial.output;
+          Serial.txSpace = txSpace;
+          radio.rx.push_back(radioControl(speed ? Type::SPEED : Type::PAUSE, value));
+          application.service();
+          const std::string diagnostic = std::string(speed ? "\n-- speed set to " : "\n-- pause set to ") + std::to_string(value) + "\n";
+          // Cancellation of a partially logged message may print a newline first.
+          const std::string cancellation = !manual && txSpace >= 2 ? "\n" : "";
+          assert(Serial.output == display + cancellation + (txSpace >= 48 ? diagnostic : ""));
+          assert(messageStore.dotDuration() == (speed ? value : 100));
+          assert(messageStore.pauseDuration() == (speed ? 3000 : value));
+          const size_t offset = speed ? MessageStore::OFFSET_ADDR_SPEED : MessageStore::OFFSET_ADDR_PAUSE;
+          for (size_t i = 0; i < before.size(); i++) {
+            if (i >= offset && i < offset + 4) {
+              assert(EEPROM.data[i] == ((value >> (8 * (i - offset))) & 255));
+            } else {
+              assert(EEPROM.data[i] == before[i]);
+            }
+          }
+          if (manual) {
+            assert(!playbackEngine.enabled() && outputController.logicalSignal());
+          } else {
+            assert(playbackEngine.enabled() && !outputController.logicalSignal());
+            assert(playbackEngine.state() == State::MESSAGE_PAUSE);
+            const uint32_t pause = messageStore.pauseDuration();
+            assert(playbackEngine.intervalDuration() == (pause > UINT32_MAX / 2 ? UINT32_MAX / 2 : pause));
+          }
+          assert(pinWrites[C::PIN_OUT2] == manual && pinWrites[C::PIN_RED] == LOW);
+          assert(radio.tx.empty() && radio.rx.empty() && delays.empty());
+          ++cases;
+        }
+      }
+    }
+  }
+}
 static void resumeCommand(Role role) {
   for(bool empty:{false,true})for(bool previousOn:{false,true}) {
     fixture(role,empty?"":"E",true);
@@ -444,6 +490,7 @@ int main() {
     if(role!=Role::SLAVE) {partialCommands(role);editorWhilePlaying(role);idleWithCommands(role);resumeCommand(role);}
   }
   followerDiagnostics();
+  timingDiagnostics();
   radioDuringMark();rolloverAndLateService();statusAndBackpressure();
   std::cout<<cases<<" cooperative playback, cancellation, input, radio, timing and diagnostics cases passed\n";
 }
