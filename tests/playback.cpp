@@ -240,13 +240,48 @@ static void editorWhilePlaying(Role role) {
     }
   };
   application.service();
-  assert(editChecks==20&&!outputController.logicalSignal()&&playbackEngine.enabled());
+  assert(editChecks==20&&outputController.logicalSignal()&&playbackEngine.enabled());
   assert(messageStore.messageLength()==1&&messageStore.message()[0]=='A');
   assert(radio.tx.size()==(role==Role::MASTER?2:0));
   for(auto p:radio.tx)assert(p[0]==RadioTransport::TOKEN_MESSAGE);
-  application.service();assert(!outputController.logicalSignal());
-  application.service();assert(outputController.logicalSignal()&&playbackEngine.intervalDuration()==100);
+  assert(playbackEngine.state()==State::MARK&&playbackEngine.intervalDuration()==100);
   ++cases;
+}
+static void idleWithCommands(Role role) {
+  for (std::string input : {">0\n", ">1\n", "^2\n", ">2\n", "*s0\n"}) {
+    for (bool edited : {false, true}) {
+      fixture(role, edited ? "OLD" : "E");
+      if (edited) {
+        radioWriteHook = [] { assert(!outputController.logicalSignal()); };
+        command("E\n\n");
+        radioWriteHook = nullptr;
+        assert(playbackEngine.state() == State::MARK && outputController.logicalSignal());
+        assert(messageStore.messageLength() == 1 && messageStore.message()[0] == 'E');
+        assert(radio.tx.size() == (role == Role::MASTER ? 2 : 0));
+        clearTrace();
+      }
+      const uint32_t start = mockMillis;
+      for (unsigned i = 0; i <= 350; ++i) {
+        mockMillis = start + i * 10;
+        command(input);
+        assert(playbackEngine.enabled());
+        if (i < 10 || i >= 341) {
+          assert(playbackEngine.state() == State::MARK && outputController.logicalSignal());
+          assert(playbackEngine.intervalDuration() == 100);
+        } else if (i < 40) {
+          assert(playbackEngine.state() == State::SPACE && !outputController.logicalSignal());
+          assert(playbackEngine.intervalDuration() == 300);
+        } else if (i < 340) {
+          assert(playbackEngine.state() == State::MESSAGE_PAUSE && !outputController.logicalSignal());
+        } else {
+          assert(playbackEngine.state() == State::PREPARE && !outputController.logicalSignal());
+        }
+      }
+      assert(messageStore.messageLength() == 1 && messageStore.message()[0] == 'E');
+      assert(delays.empty());
+      ++cases;
+    }
+  }
 }
 static void radioDuringMark() {
   for(bool valid:{false,true}) {
@@ -360,7 +395,7 @@ int main() {
   for(Role role:{Role::MASTER,Role::STANDALONE,Role::SLAVE}) {
     for(bool follower:{false,true}) {inactive(role,follower);repeat(role,follower);}
     cancellation(role);followerDuringPlayback(role);followerEveryInterval(role);timingChange(role);
-    if(role!=Role::SLAVE) {partialCommands(role);editorWhilePlaying(role);resumeCommand(role);}
+    if(role!=Role::SLAVE) {partialCommands(role);editorWhilePlaying(role);idleWithCommands(role);resumeCommand(role);}
   }
   radioDuringMark();rolloverAndLateService();statusAndBackpressure();
   std::cout<<cases<<" cooperative playback, cancellation, input, radio, timing and diagnostics cases passed\n";

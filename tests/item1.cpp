@@ -88,17 +88,15 @@ int main() {
     });
     separate([=]{
       init(master); manualOn();
-      radio.tx.clear(); EEPROM.clearLog(); Serial.output.clear();
+      radio.tx.clear(); EEPROM.clearLog(); Serial.output.clear(); gpioEvents.clear();
       eepromUpdateHook = off; radioWriteHook = off;
       serialAvailableHook = editorHook;
       enqueue("NEW\n"); loop();
       assert(editorChecked && messageStore.messageLength()==3 && playbackEngine.enabled());
       assert(std::memcmp(messageStore.message(),"NEW",4)==0 && EEPROM.data[0]=='N' && EEPROM.data[3]==0);
-      off();
+      assert(playbackEngine.state()==PlaybackEngine::State::MARK && outputController.logicalSignal());
       assert(master ? radio.tx.size()==2 : radio.tx.empty());
       for (const auto& p : radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE);
-      loop(); off();  // first loop clears messageChanged
-      gpioEvents.clear(); loop(); assert(outputController.logicalSignal());
       bool played=false;
       for (auto e : gpioEvents) if (e==std::make_tuple('D',int(Configuration::PIN_OUT_),LOW)) played=true;
       assert(played);

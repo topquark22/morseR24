@@ -59,7 +59,7 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 | item1 | Phase 1 audit regression: editor, clear, persistence, radio and local manual output |
 | editor, serial, reset-repro | Command framing, line/message limits, truncation, blank-line commit/clear, follower commands and reset during entry |
 | manual | Cooperative debounced key handling, manual control and interruption |
-| playback | Simulated-clock playback, cancellation, repeat/resume, rollover, concurrent serial/radio commands, follower continuity and diagnostic backpressure |
+| playback | Simulated-clock playback, cancellation, repeat/resume, rollover, concurrent serial/radio commands, idle-playback startup under continuous input, follower continuity and diagnostic backpressure |
 | radio-direct | Cached packets, byte order, receive rollback, role guards and message boundaries |
 | end-to-end | All 241 stored message lengths (0–240 bytes), transmission of exactly one empty terminator, reception and stable EEPROM on subsequent playback |
 | playback-trace | 3,753 deterministic playback traces |
@@ -68,8 +68,9 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 
 The trace tests compare SHA-256 digests against `expected.sha256` rather
 than storing several megabytes of trace files. The playback/application
-references come from the verified Phase 2 blocking refactor; the radio
-references include the Phase 2 audit's duplicate-terminator correction.
+references originate from the verified Phase 2 refactor and include the
+reviewed Phase 3 cooperative playback, status and idle-start changes; the
+radio references include the Phase 2 audit's duplicate-terminator correction.
 The runner never changes the expected digests. If a trace fails, inspect
 the actual file in `tests/.build/<configuration>/` and compare it with a
 run of the known-good revision. Update the expected digests only after

@@ -64,7 +64,8 @@ static void committed(const std::string& expected,bool master) {
   auto want=before;
   std::copy(expected.begin(),expected.end(),want.begin());want[expected.size()]=0;
   assert(EEPROM.data==want&&EEPROM.updates.size()==expected.size()+1);
-  assert(!outputController.logicalSignal());
+  assert((playbackEngine.state()==PlaybackEngine::State::IDLE)==expected.empty());
+  if(expected.empty()) assert(!outputController.logicalSignal());
   if(master) {
     std::string transmitted;
     for(auto p:radio.tx) {assert(p[0]==RadioTransport::TOKEN_MESSAGE);for(int i=1;i<32&&p[i];i++)transmitted+=char(p[i]);}

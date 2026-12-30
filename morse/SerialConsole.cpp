@@ -179,7 +179,7 @@ void SerialConsole::processStarCommand() {
   }
 }
 
-bool SerialConsole::processInput() {
+void SerialConsole::processInput() {
   if (!collectingCommand_) {
     const int c = Serial.peek();
     if ('^' != c && '>' != c && '*' != c) {
@@ -189,7 +189,7 @@ bool SerialConsole::processInput() {
       } else {
         editMessage(result);
       }
-      return true;
+      return;
     }
     lineLength_ = 0;
     commandResult_ = LineResult::COMPLETE;
@@ -218,9 +218,8 @@ bool SerialConsole::processInput() {
     } else {
       processStarCommand();
     }
-    return true;
+    return;
   }
-  return false;
 }
 
 void SerialConsole::editMessage(LineResult result) {

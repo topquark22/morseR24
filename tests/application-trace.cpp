@@ -85,13 +85,13 @@ int main(int argc,char**argv) {
     cycle();record("initial playback");
     command("ABCDE\r\n>0\r\n\r\n");
     command(">0\r\n");
-    loop();record("first idle after editor");
-    cycle();record("next idle after editor");
+    loop();record("service after editor");
+    cycle();record("cycle after editor");
     mockMillis+=messageStore.pauseDuration();loop();checks=0;serialAvailableHook=followerSerial;cycle();record("mid-playback follower");
     for(std::string s:{"^1\n",">1\n","*s200\n","*p6000\n","*s99999999999\n","^0\r\n","^\r\n","\n","A\n\n",">2\n","\n"}) command(s);
     queue(std::string("X\0Y",3)+"\n\n");loop();record("clear after error");
     command("ABC\n\n");
-    loop();record("gate");cycle();record("playback");
+    loop();record("service after commit");cycle();record("playback");
     // A held key takes over without waiting through the repetition pause.
     pinInputs[Configuration::PIN_BUTTON_]=LOW;
     loop();record("key takeover");

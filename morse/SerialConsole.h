@@ -14,8 +14,7 @@ public:
   void showInstructions();
 
   // Service a bounded portion of a command, or run the exclusive editor.
-  // True when a complete command or edit has been processed.
-  bool processInput();
+  void processInput();
   void playbackCharacter(char c, bool invalid);
   void playbackNewline();
 

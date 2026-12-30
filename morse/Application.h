@@ -36,9 +36,6 @@ private:
 
   bool localKeyActive_ = false;
   bool syncAfterPause_ = false;
-
-  // Preserve the legacy one-idle-iteration gate after an editor commit.
-  bool skipPlaybackOnce_ = false;
 };
 
 extern Application application;

@@ -212,7 +212,6 @@ void Application::beginMessageEdit() {
 
 void Application::finishMessageEdit() {
   publishMessage();
-  skipPlaybackOnce_ = true;
 }
 
 void Application::setManualOutput(bool value) {
@@ -258,17 +257,8 @@ bool Application::serviceLocalKey() {
 }
 
 void Application::serviceTransmitter() {
-  const bool processed = serialConsole.available() && serialConsole.processInput();
-  if (skipPlaybackOnce_) {
-    if (!processed) {
-      skipPlaybackOnce_ = false;
-    }
-    return;
-  }
-  // A complete command is not an idle iteration, but must not prevent an
-  // already armed playback phase from expiring.
-  if (processed && playbackEngine.state() == PlaybackEngine::State::IDLE) {
-    return;
+  if (serialConsole.available()) {
+    serialConsole.processInput();
   }
   if (playbackEngine.service() && syncAfterPause_) {
     syncAfterPause_ = false;

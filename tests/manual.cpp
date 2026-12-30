@@ -160,7 +160,7 @@ static void editorWhileKeying() {
   };
   application.service();
   assert(editorChecks==20&&!application.localKeyActive()&&Serial.rx.empty());
-  assert(!outputController.logicalSignal()&&playbackEngine.enabled());
+  assert(outputController.logicalSignal()&&playbackEngine.enabled()&&playbackEngine.state()==PlaybackEngine::State::MARK);
   assert(messageStore.messageLength()==1&&messageStore.message()[0]=='A');
   assert(radio.tx.size()==2);
   for(auto p:radio.tx)assert(p[0]==RadioTransport::TOKEN_MESSAGE);
