@@ -20,7 +20,7 @@ const __FlashStringHelper* MessageStore::begin(bool& initializedBank) {
     return F("Invalid EEPROM dot duration");
   }
   uint32_t pause = readIntFromEEPROM(OFFSET_ADDR_PAUSE);
-  if (pause == 0) {
+  if (!isSafePauseDuration(pause)) {
     return F("Invalid EEPROM pause duration");
   }
   uint32_t follow = readIntFromEEPROM(OFFSET_ADDR_FOLLOW);
@@ -28,7 +28,7 @@ const __FlashStringHelper* MessageStore::begin(bool& initializedBank) {
     return F("Invalid EEPROM follower setting");
   }
 
-  // Legacy settings need only be runtime-safe, not within new-input limits.
+  // Stored settings use the same independent runtime-safety checks as new values.
   dot_ = dot;
   pause_ = pause;
   follower_ = follow;
@@ -83,12 +83,12 @@ bool MessageStore::isSafeDotDuration(uint32_t dot) {
   return dot > 0 && dot <= UINT32_MAX / 12;
 }
 
-bool MessageStore::isValidTimingChange(uint32_t dot, uint32_t pause) {
-  return isSafeDotDuration(dot) && pause <= 86400000UL && dot <= pause / 10;
+bool MessageStore::isSafePauseDuration(uint32_t pause) {
+  return pause > 0;
 }
 
 bool MessageStore::setSpeed(uint32_t dot) {
-  if (!isValidTimingChange(dot, pause_)) {
+  if (!isSafeDotDuration(dot)) {
     return false;
   }
   dot_ = dot;
@@ -97,7 +97,7 @@ bool MessageStore::setSpeed(uint32_t dot) {
 }
 
 bool MessageStore::setPause(uint32_t pause) {
-  if (!isValidTimingChange(dot_, pause)) {
+  if (!isSafePauseDuration(pause)) {
     return false;
   }
   pause_ = pause;

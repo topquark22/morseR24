@@ -257,9 +257,10 @@ interpretation. Reuse the same constants and validation on both devices.
   before any side effect. A DATA frame's expected byte count and padding
   depend on the active message length/index; expose validation with that
   context, not an assumption that the first zero is a terminator.
-- Retain Application/MessageStore's validation of a requested timing pair
-  against the receiver's *current* other setting. The codec validates the
-  representation, not the application's mode or persistence policy.
+- Retain Application/MessageStore's timing validation outside the codec.
+  Each timing setting is validated independently against the runtime-safety
+  bounds in FR-05. The codec validates the representation, not the
+  application's mode or persistence policy.
 - Implement CRC-16/CCITT-FALSE over the original L text bytes, polynomial
   0x1021, initial 0xFFFF, no reflection or final XOR. Use a portable bitwise
   implementation (no RAM lookup table or AVR dependency) so the host and
@@ -302,7 +303,7 @@ operates directly on a caller-owned 32-byte frame. It classifies the header,
 validates typed bodies and contextual fragment lengths, and computes the CRC
 with portable, table-free C++. Metadata comparison and incremental CRC are
 available for the receiver transaction in 4.3; sequence/timeout handling,
-the leading erased-bank sentinel check and timing-pair validation remain
+the leading erased-bank sentinel check and timing validation remain
 outside the codec. Failed encoders and decoders leave their outputs unchanged.
 The independent suite passed eight golden frame types, all 241 message
 lengths (1,116 valid fragments), all 256 on-wire fragment indices for each
@@ -609,12 +610,20 @@ repair and that finite communication error expiry does not imply resume.
 Verify the complete USB command workflow, explicit clear and invalid editor
 retry, 63-byte line prefix/truncation preview, 239-byte staging, CR/LF/CRLF,
 invalid/partial command handling and no radio or key service during editing.
-Verify all bank/settings offsets, legacy full-area message, changed-byte
+Verify independent timing settings, including a speed accepted by a master
+with a longer pause than the slave. Verify all bank/settings offsets, legacy
+full-area message, changed-byte
 only EEPROM writes, read-only valid reset, unused-bank initialization and
 invalid initialized-bank fault. Verify reset-held auxiliary key workflow
 and unchanged follower/ADC behavior (on-demand sampling, not background
 sampling). Retain Phase 3 uninterrupted waveform/encoder trace tests; no
 need to change Encoder or PlaybackEngine to accommodate packet framing.
+
+**Hardware test correction to FR-05:** removed the former 10T <= P and
+one-day pause restrictions. Timing values are now independently positive
+and bounded only by uint32_t representation and 12T overflow. This avoids
+rejecting a valid setting because the receiving device has a different
+value for the other timing setting. No radio protocol or EEPROM layout change.
 
 ### 8.2 Tests and resource audit
 

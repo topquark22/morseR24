@@ -56,7 +56,7 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 | --- | --- |
 | startup | All 256 startup configurations, all message banks, fixed-at-reset jumper configuration, D7 startup pulses and startup-held key intent |
 | store | EEPROM layout, bounded reads, initialization, settings and staging/rollback |
-| fr05 | Timing validation, overflow and 32-bit phase bounds |
+| fr05 | Independent timing validation, overflow and 32-bit phase bounds |
 | fr07, output | GPIO polarity, PWM/ADC, secondary output, FR-14 startup pulses and fault/status behaviour |
 | fr10 | Startup faults, diagnostics, rollover, EEPROM preservation and radio error handling |
 | fr13, encoder | Morse and alternate encoding modes, byte classification, spacing and bounded encoding |
@@ -67,7 +67,7 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 | playback | Simulated-clock playback, cancellation, repeat/resume, rollover, concurrent serial/radio commands, idle-playback startup under continuous input, follower continuity and diagnostic backpressure |
 | radio-protocol | Isolated v7 codec: eight golden frame types, 241 lengths, fragment indices, CRC, padding, control fields, buffer guards and generated frames |
 | radio-direct | Typed controls, one-frame service, all message lengths, malformed/duplicate fragments, inactivity rollover, cancellation and role guards |
-| end-to-end | All 241 stored message lengths (0–240 bytes), indexed fragments and matching BEGIN/END, atomic reception and stable EEPROM on subsequent playback |
+| end-to-end | All 241 stored message lengths (0–240 bytes), indexed fragments and matching BEGIN/END, atomic reception and stable EEPROM on subsequent playback; independent settings with mismatched master/slave timings |
 | playback-trace | 3,753 deterministic playback traces |
 | radio-trace | 35,361 deterministic radio transmission traces, including fragment failures and control packets |
 | application-trace | Complete master, standalone and slave interaction traces |

@@ -242,11 +242,11 @@ Timing values are specified in whole milliseconds. The default dot duration is 1
 
 For new timing settings:
 
-- The dot duration must be positive.
-- The inter-message pause must be at least 10 times the dot duration and no greater than 86,400,000 ms (one day), inclusive.
-- Each proposed change is validated against the other current timing setting. Out-of-range or overflowing values are rejected without changing or saving the settings.
+- The dot duration and inter-message pause must both be at least 1 ms.
+- The maximum dot duration is 357,913,941 ms (to prevent overflow of a 12-dot phase); the maximum pause is 4,294,967,295 ms.
+- Each setting is validated independently. Out-of-range or overflowing values are rejected without changing or saving the settings.
 
-Accepted settings are saved to EEPROM and, in master mode, transmitted to the slave. If message playback is active, a speed or pause change restarts it from the beginning after the resulting inter-message pause; changing a timing setting does not by itself resume a suspended message. The slave validates the received value against its own current timing settings. A rejected command on the master is not transmitted. Previously stored, usable legacy timings are retained even if they fall outside the limits for new settings.
+Accepted settings are saved to EEPROM and, in master mode, transmitted to the slave. If message playback is active, a speed or pause change restarts it from the beginning after the resulting inter-message pause; changing a timing setting does not by itself resume a suspended message. The slave validates the received value independently of its other timing setting. A rejected command on the master is not transmitted. Previously stored, usable legacy timings are retained.
 
 ## Slave (receiver) mode
 

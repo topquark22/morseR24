@@ -69,11 +69,11 @@ int main() {
     EEPROM.clearLog(); load(s); assert(EEPROM.updates.empty());
     // Settings write exactly their own 4-byte fields.
     old=EEPROM.data;
-    assert(s.setSpeed(200)); assert(s.setPause(4000)); assert(s.setFollow(1));
+    assert(s.setSpeed(401)); assert(s.setPause(1)); assert(s.setFollow(1));
     auto expected=old;
-    for(auto pair: {std::make_pair(240,200),std::make_pair(244,4000),std::make_pair(248,1)}) for(int i=0;i<4;i++) expected[base+pair.first+i]=(pair.second>>(8*i))&255;
+    for(auto pair: {std::make_pair(240,401),std::make_pair(244,1),std::make_pair(248,1)}) for(int i=0;i<4;i++) expected[base+pair.first+i]=(pair.second>>(8*i))&255;
     assert(EEPROM.data==expected && EEPROM.updates.size()==12);
-    EEPROM.clearLog(); assert(!s.setSpeed(0)&&!s.setSpeed(401)&&!s.setPause(1999)&&!s.setPause(86400001)&&!s.setFollow(2)); assert(EEPROM.updates.empty()&&EEPROM.data==expected);
+    EEPROM.clearLog(); assert(!s.setSpeed(0)&&!s.setSpeed(UINT32_MAX/12+1)&&!s.setPause(0)&&!s.setFollow(2)); assert(EEPROM.updates.empty()&&EEPROM.data==expected);
     // Failed or discarded edits preserve the committed text and never re-read EEPROM.
     fixture(bank,3); load(s); old=EEPROM.data; EEPROM.clearLog();
     auto append=[&](std::string str){return s.appendStaged(reinterpret_cast<const byte*>(str.data()),str.size());};

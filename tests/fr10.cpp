@@ -113,7 +113,7 @@ static void runtimeCases() {
   assert(Serial.output.find("Configured as slave")!=std::string::npos);
   auto prior=EEPROM.data;
   playbackEngine.setEnabled(false); outputController.setOutput(true); EEPROM.clearLog();
-  for(auto p:{radioControl(Type::MANUAL_SET,2),radioControl(Type::MANUAL_SET,256),radioControl(Type::FOLLOWER,2),radioControl(Type::FOLLOWER,256),radioControl(Type::SPEED,301),radioControl(Type::PAUSE,999),radioControl(static_cast<Type>(99),0)}) {
+  for(auto p:{radioControl(Type::MANUAL_SET,2),radioControl(Type::MANUAL_SET,256),radioControl(Type::FOLLOWER,2),radioControl(Type::FOLLOWER,256),radioControl(Type::SPEED,UINT32_MAX/12+1),radioControl(Type::PAUSE,0),radioControl(static_cast<Type>(99),0)}) {
     radio.rx.push_back(p); loop();
     assert(!outputController.serviceFault() && !playbackEngine.enabled() && pinWrites[Configuration::PIN_OUT_]==LOW);
     assert(EEPROM.updates.empty()&&EEPROM.data==prior&&messageStore.followerEnabled()&&messageStore.dotDuration()==100&&messageStore.pauseDuration()==3000);

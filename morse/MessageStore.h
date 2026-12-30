@@ -36,9 +36,9 @@ public:
   uint32_t pauseDuration() const { return pause_; }
   bool followerEnabled() const { return follower_; }
 
-  // Settings changes validate against the existing settings and persist only
-  // the corresponding field when accepted.
-  static bool isValidTimingChange(uint32_t dot, uint32_t pause);
+  // Validate each setting independently and persist only its own field.
+  static bool isSafeDotDuration(uint32_t dot);
+  static bool isSafePauseDuration(uint32_t pause);
   bool setSpeed(uint32_t dot);
   bool setPause(uint32_t pause);
   bool setFollow(uint32_t follow);
@@ -56,7 +56,6 @@ public:
 private:
   static constexpr uint8_t NOT_SET = 0xFF; // erased-bank sentinel
 
-  static bool isSafeDotDuration(uint32_t dot);
   static uint32_t readIntFromEEPROM(uint16_t offset);
   static void writeIntToEEPROM(uint16_t offset, uint32_t value);
   void readMessageFromEEPROM();

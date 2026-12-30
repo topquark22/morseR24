@@ -144,7 +144,7 @@ void Application::enterFault(const __FlashStringHelper* cause, bool blink) {
    Sets the duration of 1 dot in ms
 */
 bool Application::setSpeed(uint32_t t_dot_ms, Source source) {
-  if (!MessageStore::isValidTimingChange(t_dot_ms, messageStore.pauseDuration())) {
+  if (!MessageStore::isSafeDotDuration(t_dot_ms)) {
     if (source == Source::SERIAL_INPUT || serialConsole.canWrite(48)) {
       serialConsole.println(F("Invalid speed"));
     }
@@ -167,7 +167,7 @@ bool Application::setSpeed(uint32_t t_dot_ms, Source source) {
 }
 
 bool Application::setPause(uint32_t t_pause_ms, Source source) {
-  if (!MessageStore::isValidTimingChange(messageStore.dotDuration(), t_pause_ms)) {
+  if (!MessageStore::isSafePauseDuration(t_pause_ms)) {
     if (source == Source::SERIAL_INPUT || serialConsole.canWrite(48)) {
       serialConsole.println(F("Invalid pause"));
     }

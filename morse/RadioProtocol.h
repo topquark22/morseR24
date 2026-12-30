@@ -61,7 +61,7 @@ FrameType decodeHeader(const Frame& frame);
 bool decodeMessageMetadata(const Frame& frame, MessageMetadata& metadata);
 // MessageStore owns representability rules beyond non-NUL wire data.
 bool decodeData(const Frame& frame, size_t messageLength, DataFragment& fragment);
-// Timing-pair validation remains application policy.
+// Timing validation remains application policy.
 bool decodeControl(const Frame& frame, uint32_t& value);
 
 // CRC-16/CCITT-FALSE over the text bytes, with no reflection or final XOR.

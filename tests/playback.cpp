@@ -322,14 +322,14 @@ static void timingChange(Role role) {
       application.service();
     } else command(std::string(speed?"*s":"*p")+std::to_string(value)+"\n");
   };
-  mockMillis+=50;input(true,301);
+  mockMillis+=50;input(true,UINT32_MAX/12+1);
   assert(outputController.logicalSignal()&&playbackEngine.state()==State::MARK&&EEPROM.updates.empty());
   eepromUpdateHook=[] {assert(!outputController.logicalSignal());};
   input(true,200);assert(!outputController.logicalSignal()&&playbackEngine.state()==State::MESSAGE_PAUSE);
   assert(playbackEngine.intervalDuration()==3000&&messageStore.dotDuration()==200);
-  mockMillis+=1500;input(false,2000);
-  assert(playbackEngine.state()==State::MESSAGE_PAUSE&&playbackEngine.intervalDuration()==2000);
-  mockMillis+=1999;application.service();assert(playbackEngine.state()==State::MESSAGE_PAUSE);
+  mockMillis+=1500;input(false,1000);
+  assert(playbackEngine.state()==State::MESSAGE_PAUSE&&playbackEngine.intervalDuration()==1000);
+  mockMillis+=999;application.service();assert(playbackEngine.state()==State::MESSAGE_PAUSE);
   ++mockMillis;application.service();assert(playbackEngine.state()==State::PREPARE&&!outputController.logicalSignal());
   application.service();assert(outputController.logicalSignal()&&playbackEngine.intervalDuration()==600);
   eepromUpdateHook=nullptr;
