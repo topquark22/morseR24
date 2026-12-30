@@ -74,7 +74,7 @@ Support for A7 is detected at compile time depending on the characteristics of y
 - (Recommended:) Physically wire A7 to +5V (neighbouring pin). If A7 is left floating, you will get erratic results, and a warning is printed to the serial console at run time.
 - Define MORSER24_NO_PWM at compile time, by by editing `platform.local.txt` (in the same directory as `platform.txt`, typically `~/.arduino15/packages/arduino/hardware/avr/1.8.6/` for AVR boards) and adding `compiler.cpp.extra_flags=-DMORSER24_NO_PWM`
 
-If using PWM, connect A7 to a voltage divider. Unlike other settings, the pulse width can be adjusted in real time without a device reset, including during a sustained ON signal. The ADC is sampled every 10 ms during normal service.
+If using PWM, connect A7 to a voltage divider. Unlike jumper settings, the PWM duty can be adjusted without a device reset; a new setting takes effect on the next ON assertion.
 
 ### Code key switch
 

@@ -97,7 +97,7 @@ Retain the existing radio packet format and valid user-facing behavior during th
 
 | Step | Component | Scope |
 |------|-----------|-------|
-| 3.1 | OutputController | Make runtime status indications cooperative, retaining blocking startup blinks and persistent FAULT behavior. Use GPIOUtils OneShotEvent for invalid-character and one-second communication-error indications (Phase 3 audit item 1); coalesce errors, restore the current follower state and preserve fault precedence. Complete periodic A7 sampling and live PWM adjustment during sustained ON (audit item 2). Verify rollover and output mapping. |
+| 3.1 | OutputController | Make runtime status indications cooperative, retaining blocking startup blinks and persistent FAULT behavior. Use GPIOUtils OneShotEvent for invalid-character and one-second communication-error indications (Phase 3 audit item 1); coalesce errors, restore the current follower state and preserve fault precedence. Retain A7 sampling on ON assertions; periodic sampling and live duty adjustment during a sustained ON are unnecessary (audit item 2). Verify rollover and output mapping. |
 | 3.2 | ManualControl | Convert blocking local keying and polling to cooperative debounced key service. Keep existing role behavior; integrate new remote timeout/refresh policy in Phase 4. |
 | 3.3 | PlaybackEngine | Schedule individual Encoder marks and gaps and the repetition pause with non-blocking phase timing. Support cancellation and restart without blocking other services. Preserve waveform timing and whitespace rules. |
 | 3.4 | SerialConsole | Completed in 3.3 and reviewed in 3.4: collect ordinary commands cooperatively and make playback-character logging best-effort. Keep the exclusive blocking editor and occasional synchronous diagnostics. Preserve serial grammar and editor semantics. |
@@ -109,7 +109,7 @@ Convert and test one component at a time, keeping the sketch compilable between 
 ### 5.2 Phase 3 final audit closure
 
 - Item 1 — One-second communication-error indication: implemented using GPIOUtils OneShotEvent; host tests cover expiration, rollover, coalescing and persistent fault precedence. Physical verification remains pending.
-- Item 2 — Periodic A7 sampling and live PWM adjustment: implemented using a 10 ms GPIOUtils PeriodicTimer and cached duty. Host tests cover rollover, one-sample recovery after a stall, sustained ON, OFF caching and unchanged logical timing; physical verification remains pending.
+- Item 2 — Periodic A7 sampling and live PWM adjustment: **Won't fix (unnecessary)**. Reverted the 10 ms GPIOUtils PeriodicTimer implementation; the adjustment rarely changes. Retain the existing ADC conditioning and sample on each ON assertion. A changed setting takes effect at the next assertion rather than during a sustained ON. Physical PWM verification remains pending.
 - Item 3 — Remove unnecessary idle-playback gating: pending.
 - Item 4 — Blocking legacy message reception: recommended for deferral until Phase 4; no change to the legacy packet format.
 - Item 5 — Single-packet RF24 write latency: hardware verification pending; do not introduce an unverified asynchronous driver.

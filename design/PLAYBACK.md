@@ -394,7 +394,7 @@ On a classic Nano and Uno, compile with GPIOUtils 2.4.4 and inspect linked flash
 
 1. Verify real D5 edge timing (dot, dash, intra-element, letter and word gaps) and the additional inter-message pause at default and representative configured speeds.
 2. Verify the custom-mode gap examples in section 8.1, especially a full Morse word gap measured from falling to following rising edge.
-3. Verify D3 inverse logical behavior and D7 follower/status policy under PWM, live A7 changes and the Uno digital output path.
+3. Verify D3 inverse logical behavior and D7 follower/status policy under PWM, A7 changes applied at the next ON assertion and the Uno digital output path.
 4. Generate a sustained old message containing long marks and silent periods, then deliver a new complete message, timing command, serial command or code-key takeover during each playback phase. Measure response latency and time to deassert the signal; confirm a full resulting P after timing changes, and no residual old pause delaying other cancellation/takeover actions.
 5. Exercise radio FIFO servicing during long marks and spaces, including the issue #33 120-character test message. The encoder must not starve reception. Output may be interrupted for the message transfer; no waveform continuity is required. The full transport protocol will be verified separately.
 6. Stress simultaneous serial input, radio traffic, ADC sampling and diagnostics. Record maximum main-loop and playback-service gaps, actual mark-width error, adjacent-off interval error and cycle drift. Exclude interruptions for message updates and speed/pause changes from normal waveform timing measurements; record synchronous EEPROM save latency separately.

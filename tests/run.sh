@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [[ $# -ne 1 || ! -f "$1/src/impl/dejitter.cpp" || ! -f "$1/src/impl/oneshot_event.cpp" || ! -f "$1/src/impl/periodictimer.cpp" ]]; then
+if [[ $# -ne 1 || ! -f "$1/src/impl/dejitter.cpp" || ! -f "$1/src/impl/oneshot_event.cpp" ]]; then
   echo "Usage: $0 /path/to/GPIOUtils" >&2
   exit 2
 fi
@@ -31,7 +31,7 @@ for config in pwm no-pwm uno; do
   mkdir -p "$out"
   objs=()
   for src in "$root"/morse/*.cpp "$root/morse/morse.ino" \
-      "$gpio/src/impl/dejitter.cpp" "$gpio/src/impl/debounce.cpp" "$gpio/src/impl/oneshot_event.cpp" "$gpio/src/impl/periodictimer.cpp" "$root/tests/mock/mock_extra.cpp"; do
+      "$gpio/src/impl/dejitter.cpp" "$gpio/src/impl/debounce.cpp" "$gpio/src/impl/oneshot_event.cpp" "$root/tests/mock/mock_extra.cpp"; do
     obj="$out/$(basename "$src").o"
     "$cxx" "${common[@]}" "${extra[@]}" -x c++ -c "$src" -o "$obj"
     objs+=("$obj")
@@ -48,7 +48,7 @@ for config in pwm no-pwm uno; do
     "$out/Configuration.cpp.o" "$out/MessageStore.cpp.o" "$out/mock_extra.cpp.o" -o "$out/store"
   timeout 30 "$out/store"
   "$cxx" "${common[@]}" "${extra[@]}" "$root/tests/output.cpp" \
-    "$out/OutputController.cpp.o" "$out/dejitter.cpp.o" "$out/oneshot_event.cpp.o" "$out/periodictimer.cpp.o" "$out/mock_extra.cpp.o" -o "$out/output"
+    "$out/OutputController.cpp.o" "$out/dejitter.cpp.o" "$out/oneshot_event.cpp.o" "$out/mock_extra.cpp.o" -o "$out/output"
   timeout 30 "$out/output"
   "$cxx" "${common[@]}" "${extra[@]}" "$root/tests/encoder.cpp" "$out/Encoder.cpp.o" -o "$out/encoder"
   timeout 30 "$out/encoder"

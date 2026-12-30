@@ -12,8 +12,7 @@ public:
 
 #ifdef _MORSER24_USE_PWM
   void initPWM();
-  int getPWM() const;
-  void servicePWM();
+  int getPWM();
 #endif
 
   bool logicalSignal() const { return logicalSignal_; }
@@ -52,8 +51,6 @@ private:
 
 #ifdef _MORSER24_USE_PWM
   Dejitter pwmInput_{Configuration::PIN_PWM, 2, 2};
-  PeriodicTimer pwmSampleTimer_{10, false};
-  uint8_t pwmDuty_ = 0;
 #endif
 };
 
