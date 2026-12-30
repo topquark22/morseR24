@@ -164,13 +164,11 @@ Do not convert an operation to non-blocking merely to eliminate delay().
 
 ## Phase 4 — Optional improvement (not an audit defect)
 
-- [ ] FR-14 (nice to have): mirror the existing successful-radio startup
-  beep/double-beep on D7, regardless of the configured follower setting.
-  Preserve the 100 ms master pulse and the two 100 ms slave pulses separated
-  by 100 ms; D7 is LOW during the gap and returns to its normal follower
-  mapping afterward. Keep the startup operation blocking, leave D5/D3 and
-  EEPROM settings unchanged, and retain radio-disabled silence and FAULT
-  precedence. Verify both roles with follower enabled and disabled.
+- [ ] FR-14 (nice to have): drive D7 HIGH during each existing successful-radio
+  startup beep, then LOW. Preserve the 100 ms master pulse and the two
+  100 ms slave pulses separated by 100 ms LOW. Keep the startup operation
+  blocking and leave D5/D3 unchanged. Verify both roles and retain
+  radio-disabled silence and FAULT behavior.
   See [V7.md](V7.md) and [OUTPUT.md](OUTPUT.md).
 
 ## Outstanding verification (not additional audit defects)
