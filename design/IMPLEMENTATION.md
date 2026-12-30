@@ -128,9 +128,10 @@ See [PHASE4_PLAN.md](PHASE4_PLAN.md) for the detailed sequence. Step 4.1
 accepted-command priority, explicit mode ownership, editor key rebaselining,
 startup-held intent and reset-only slave local-key mode. Keep the legacy
 protocol and blocking receive in 4.1; step 4.3 replaces receive assembly and
-step 4.4 adds remote manual OFF/refresh/timeout. Host regression evidence is
-recorded in the detailed plan; target compilation and physical verification
-remain outstanding.
+step 4.4 adds remote manual OFF/refresh/timeout. The user verified local
+slave key takeover, ignored radio messages and reset-only exit on hardware;
+other physical verification remains outstanding. Host regression evidence
+is recorded in the detailed plan.
 
 Step 4.2 (RadioProtocol) implements the v7 frame codec independently of
 RadioTransport: typed 32-byte frames, explicit little-endian serialization,
@@ -147,9 +148,26 @@ for the 1000 ms inactivity deadline. BEGIN stops the old output; only a complete
 ordered, CRC-valid transaction commits the existing staging buffer. Local
 key takeover and explicit manual SET cancel reception. No EEPROM layout,
 jumper or serial changes. Phase 1 audit item 2 and Phase 3 audit item 4 are
-resolved in code, with physical verification pending. Both peers must be
-upgraded together; remote refresh and timeout remain for 4.4. Single-packet
-RF24 write latency and 10 ms pacing still require measurement on hardware.
+resolved in code; the user reports successful v7 radio communication on
+the actual devices. Full loss/recovery and timing verification remain
+outstanding. Both peers must run the v7 protocol. Single-packet RF24 write
+latency and 10 ms pacing still require measurement on hardware.
+
+Step 4.4 (remote manual control) implements Application-owned GPIOUtils
+PeriodicTimer (100 ms) and SoftWatchdog (60,000 ms). Send immediate
+MANUAL_SET for explicit commands and debounced key transitions, then report
+the current manual state (including OFF) while the master retains manual
+ownership. Stop refreshing on resume, edit or fault; a manual assertion
+leaving via ^ sends OFF before synchronizing, but editor entry sends nothing.
+The slave only renews an already asserted REMOTE_MANUAL ON with an ON
+refresh; no automatic reassertion from playback, PAUSED or remote OFF.
+Expiry deasserts output and pauses playback without modifying the stored
+message or settings. An OFF refresh can recover missed OFF, but does not
+cancel an active message transaction or alter an already paused state.
+Retain synchronous single-frame RF24 writes pending measured latency; do
+not change the wire format, EEPROM, local slave key policy or output mapping.
+Host verification covers timeout, refresh and mode priority; physical cadence,
+timeout and key latency remain for 4.7.
 
 Optional FR-14 (nice to have): drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern and leave normal signal outputs unchanged.
 

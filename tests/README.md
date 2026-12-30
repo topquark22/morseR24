@@ -63,6 +63,7 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 | item1 | Phase 1 audit regression: editor, clear, persistence, radio and local manual output |
 | editor, serial, reset-repro | Command framing, line/message limits, truncation, blank-line commit/clear, follower commands and reset during entry |
 | manual | Cooperative debounced key handling, manual control and interruption, held-key/command priority, settings in key mode, editor ownership and reset-only slave key mode |
+| remote-manual | GPIOUtils manual refresh and remote watchdog, missed SET/OFF, timeout boundaries and rollover, editor/resume, RF faults and local key priority |
 | playback | Simulated-clock playback, cancellation, repeat/resume, rollover, concurrent serial/radio commands, idle-playback startup under continuous input, follower continuity and diagnostic backpressure |
 | radio-protocol | Isolated v7 codec: eight golden frame types, 241 lengths, fragment indices, CRC, padding, control fields, buffer guards and generated frames |
 | radio-direct | Typed controls, one-frame service, all message lengths, malformed/duplicate fragments, inactivity rollover, cancellation and role guards |

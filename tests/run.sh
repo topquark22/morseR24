@@ -2,7 +2,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if [[ $# -ne 1 || ! -f "$1/src/impl/dejitter.cpp" || ! -f "$1/src/impl/oneshot_event.cpp" ]]; then
+if [[ $# -ne 1 || ! -f "$1/src/impl/dejitter.cpp" || ! -f "$1/src/impl/oneshot_event.cpp" ||
+      ! -f "$1/src/impl/periodictimer.cpp" || ! -f "$1/src/impl/softwatchdog.cpp" ]]; then
   echo "Usage: $0 /path/to/GPIOUtils" >&2
   exit 2
 fi
@@ -39,13 +40,14 @@ for config in pwm no-pwm uno; do
   mkdir -p "$out"
   objs=()
   for src in "$root"/morse/*.cpp "$root/morse/morse.ino" \
-      "$gpio/src/impl/dejitter.cpp" "$gpio/src/impl/debounce.cpp" "$gpio/src/impl/oneshot_event.cpp" "$root/tests/mock/mock_extra.cpp"; do
+      "$gpio/src/impl/dejitter.cpp" "$gpio/src/impl/debounce.cpp" "$gpio/src/impl/oneshot_event.cpp" \
+      "$gpio/src/impl/periodictimer.cpp" "$gpio/src/impl/softwatchdog.cpp" "$root/tests/mock/mock_extra.cpp"; do
     obj="$out/$(basename "$src").o"
     "$cxx" "${common[@]}" "${extra[@]}" -x c++ -c "$src" -o "$obj"
     objs+=("$obj")
   done
 
-  for test in startup fr05 fr07 fr10 fr13 item1 editor manual playback serial \
+  for test in startup fr05 fr07 fr10 fr13 item1 editor manual remote-manual playback serial \
       reset-repro radio-direct end-to-end; do
     "$cxx" "${common[@]}" "${extra[@]}" "$root/tests/$test.cpp" "${objs[@]}" -o "$out/$test"
     timeout 30 "$out/$test"

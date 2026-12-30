@@ -1,6 +1,6 @@
 # morseR24 v7 — Radio Protocol
 
-Status: codec and transport integrated in steps 4.2–4.3; remote manual refresh/timeout pending in 4.4 (physical timing verification pending)
+Status: codec and transport integrated in steps 4.2–4.3; remote manual refresh/timeout implemented in 4.4 (physical timing verification pending)
 Parent design: [V7.md](V7.md), especially sections 3, 6, 7 and 9.
 Related design: [PLAYBACK.md](PLAYBACK.md)
 Development branch: `v7`
@@ -178,7 +178,7 @@ The master deliberately completes or aborts the rare synchronous transmission be
 |-----------------|-----------------|
 | Enter or remain in local message editor | No radio packets, including manual OFF or refresh. Stop only master output. |
 | Message finalized by blank line | BEGIN/DATA/END transaction, including explicit empty clear where applicable; resume on successful commit. |
-| ^ | Same transaction with the stored current text, even unchanged; send once after the master's full configured pause P, or immediately if empty. Deliberate resume/synchronization. The slave resumes upon successful commit; no second pause; do not send any settings. |
+| ^ | Same transaction with the stored current text, even unchanged; send once after the master's full configured pause P, or immediately if empty. Deliberate resume/synchronization. When leaving an asserted local manual mode, first send MANUAL_SET OFF. The slave resumes upon successful commit; no second pause; do not send any settings. |
 | ^0 / ^1 | Immediate MANUAL_SET OFF/ON; subsequent refreshes while in manual control. |
 | Code-key press/release in manual mode | MANUAL_SET state transition; subsequent refreshes. |
 | *s + milliseconds | Absolute SPEED, persisted as before. |
@@ -203,12 +203,12 @@ Agreed remote manual-control timeout: one minute (60,000 ms). The agreed initial
 Slave behavior:
 
 - A valid MANUAL_SET supersedes the current message/mode operation, cancels playback and takes remote manual ownership, unless the slave is in LOCAL_KEY or FAULT. Apply OFF immediately; apply ON only if permitted by the mode policy. Treat an identical received SET as a valid explicit command.
-- A valid MANUAL_REFRESH updates only eligible remote manual control. OFF is always the safe logical state; a valid OFF refresh may recover a missed explicit OFF transition and establish remote manual OFF when permitted. An ON refresh may maintain an already established ON state and reset the timeout, but cannot assert ON from idle, playback, PAUSED or remotely held OFF. Require an explicit valid MANUAL_SET ON to initiate an assertion. This trades potential missing ON for fail-safe behavior.
+- A valid MANUAL_REFRESH updates only eligible remote manual control. OFF is always the safe logical state; a valid OFF refresh establishes remote manual OFF from PLAYBACK or REMOTE_MANUAL ON. It leaves RECEIVING, PAUSED and REMOTE_MANUAL OFF unchanged; an explicit SET OFF supersedes active staging. An ON refresh may maintain an already established ON state and reset the timeout, but cannot assert ON from idle, playback, PAUSED or remotely held OFF. Require an explicit valid MANUAL_SET ON to initiate an assertion. This trades potential missing ON for fail-safe behavior. The master uses a GPIOUtils PeriodicTimer and restarts it after each explicit SET or refresh, without catch-up bursts. The slave uses a GPIOUtils SoftWatchdog, eligible only while REMOTE_MANUAL is logically ON.
 - Start/reset the remote manual-control timer when an eligible remote ON is accepted. While remote ON is asserted, check elapsed time; at 60,000 ms without another eligible ON update, force OFF (logical 0), clear remote ownership of ON, disarm the timer, enter PAUSED and report the remote manual-control timeout (the finite communication-error indication in OUTPUT.md). Do not resume autonomous playback or reassert a previous ON merely because refresh traffic returns. An accepted OFF disarms the timer; do not report a timeout when the remote output is already OFF. A valid explicit MANUAL_SET ON may assert again without an intervening OFF, subject to the current mode and fault checks. A deliberate successful message resume (^ or new message) restarts playback. No separate timeout recovery latch is needed.
 - A persistent FAULT, local slave key takeover or accepted message BEGIN cancels old remote manual ownership and disarms its timeout. FAULT and BEGIN deassert the output; key takeover applies the local key level. On any failed active message update remain OFF. A slave reset initializes its output OFF, then may play the unchanged stored message normally; ON refresh alone does not re-enter manual mode.
 - Manual state is RAM-only; never save it to EEPROM. A master in deliberate local manual mode may hold its own logical signal until user action; the slave's remote ON is subject to the one-minute remote manual-control timeout. A sustained deliberate ON can continue as long as eligible ON updates arrive within the timeout.
 
-Off/stop, local key and the remote manual-control timeout have priority over an in-flight waveform at normal service opportunities; the master's rare synchronous message transmission is an explicit exception. If a pending manual state is needed for later refresh work, retain only the latest state and never send a stale ON after a newer OFF. An already airborne frame cannot be recalled. Flush a stale hardware TX entry only when the radio is in a verified safe state; keep at most one radio payload in flight. If a slave is busy in the rare synchronous message save, playback is already stopped; a manual SET may be missed, particularly ON. A later valid OFF refresh or explicit SET ON recovers the corresponding manual state safely. No concurrency or unsafe automatic ON recovery is required.
+Off/stop, local key and the remote manual-control timeout have priority over an in-flight waveform at normal service opportunities; the master's rare synchronous message transmission is an explicit exception. Refresh the current logical state directly; do not queue old ON or OFF packets. An already airborne frame cannot be recalled. Flush a stale hardware TX entry only when the radio is in a verified safe state; keep at most one radio payload in flight. If a slave is busy in the rare synchronous message save, playback is already stopped; a manual SET may be missed, particularly ON. A later valid OFF refresh or explicit SET ON recovers the corresponding manual state safely. No concurrency or unsafe automatic ON recovery is required.
 
 Agreed local slave key policy: a local press or startup-held key enters latched LOCAL_KEY, cancels any active reception without committing, and disarms the remote manual-control timeout. Output follows the debounced local key. Leave the radio configured as a receiver; ignore all radio traffic in this mode without parsing, dispatching, logging or buffering it for later use. No reception, setting command, remote OFF/ON or diagnostic USB input exits LOCAL_KEY. Only physical reset can restore normal radio handling (provided the key is released at startup).
 
@@ -233,8 +233,9 @@ RF24 1.4.7's default FAILURE_HANDLING bounds its write failure wait in
 library code (approximately 95 ms); measure actual normal and fault latency
 on hardware. Automatic ACKs/retries remain disabled. The prior proposal
 for a 20 ms polled TX completion deadline and startWrite()/whatHappened()
-state machine is not implemented in 4.3; reconsider only if time-critical
-manual refresh in 4.4 or hardware measurements justify it. Do not flush RX
+state machine was deferred in 4.3. Step 4.4 retains synchronous writes for
+manual refresh; reconsider only if hardware measurements justify an
+asynchronous driver. Do not flush RX
 in response to invalid frames or duplicates, or reinitialize automatically
 on a failed send.
 
@@ -243,10 +244,10 @@ on a failed send.
 - Observe time-critical expirations and valid manual OFF/key events before any new output assertion. Service playback due transitions frequently except during deliberately stopped updates.
 - Unless the slave is in LOCAL_KEY or FAULT, process at most one pending RX frame per service pass; dispatch mode/remote manual-control timeout events before allowing new playback or manual marks. Under bursts, return promptly to other work and continue draining on subsequent iterations.
 - Process a bounded amount of ordinary serial input; a deliberate message send is a synchronous exception to the normal service budget.
-- Service the cooperative receive deadline, status and bounded receive diagnostics; add periodic manual refresh in 4.4. The master intentionally uses delay(10) between message frames.
+- Service cooperative receive and remote manual deadlines, periodic manual refresh, status and bounded receive diagnostics. The master intentionally uses delay(10) between message frames.
 - Rare synchronous EEPROM commit is the explicit exception. Validate entirely before committing, with playback stopped for message/timing changes when playing; manual timing changes retain manual ownership and signal subject to ordinary key, remote manual-control timeout and fault handling. If another command arrives during the save and is lost, the user can try again. Re-evaluate the remote manual-control timeout and faults after any synchronous save; no sender/receiver persistence coordination, EEPROM task queue or concurrency required.
 
-Use GPIOUtils `OneShotEvent` for receive inactivity; reserve the proposed `SoftWatchdog` and `PeriodicTimer` for remote manual timeout and refresh in 4.4. Initialize timers, reset/cancel on state changes, never kick on arbitrary traffic. Keep timeout semantics distinct: link transmission, receive inactivity, remote manual-control timeout and waveform pause are different timers.
+Use GPIOUtils `OneShotEvent` for receive inactivity; use `SoftWatchdog` and `PeriodicTimer` for remote manual timeout and refresh respectively. Initialize timers, reset/cancel on state changes, never kick on arbitrary traffic. Keep timeout semantics distinct: link transmission, receive inactivity, remote manual-control timeout and waveform pause are different timers.
 
 ### 6.3 Initial timing parameters (not measured)
 
@@ -259,7 +260,7 @@ Use GPIOUtils `OneShotEvent` for receive inactivity; reserve the proposed `SoftW
 | Remote manual-control timeout | 60,000 ms (one minute, agreed) |
 | Receive inactivity timeout | 1000 ms since BEGIN or last newly accepted fragment |
 
-The one-minute remote manual-control timeout is an agreed requirement. The 100 ms manual refresh and normal radio-service target of at most 2 ms are agreed starting values for hardware testing; other timing values are proposed starting values. These are not demonstrated bounds. A maximum transmission has BEGIN, nine DATA frames and END (11 frames). Normal 10 ms pacing is not proof against every stall, so completeness/CRC and FIFO service are also required. The slave's synchronous save occurs after the final frame; no sender wait for persistence is required. A lost or missing packet must not cause continuous blocking. A failed transmission on functional hardware is retried only on a new user command. A confirmed hardware failure requires physical attention and reset.
+The one-minute remote manual-control timeout is an agreed requirement. The 100 ms manual refresh and normal radio-service target of at most 2 ms are agreed starting values for hardware testing; other timing values are proposed starting values. These are not demonstrated bounds. A maximum transmission has BEGIN, nine DATA frames and END (11 frames). Normal 10 ms pacing is not proof against every stall, so completeness/CRC and FIFO service are also required. The slave's synchronous save occurs after the final frame; no sender wait for persistence is required. A lost or missing packet must not cause continuous blocking. A failed message or setting transmission on functional hardware is retried only on a new user command; subsequent periodic manual refreshes report the current state, not a retry of a failed packet. A confirmed hardware failure requires physical attention and reset.
 
 Master manual input is serviced after a synchronous message send. Slave key and explicit manual SET preempt assembly without waiting for END.
 

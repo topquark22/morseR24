@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <GPIOUtils.h>
 
 class Application {
 public:
@@ -44,10 +45,17 @@ private:
   void setManualKeyState(bool value);
   void serviceTransmitter();
   void serviceReceiver();
+  void serviceManualRefresh();
+  void serviceRemoteTimeout();
+  void setRemoteManual(bool value);
+  bool localManualActive() const;
+  bool remoteManualOn() const;
   void publishMessage();
 
   Mode mode_ = Mode::PLAYBACK;
   bool syncAfterPause_ = false;
+  PeriodicTimer manualRefreshTimer_{100, false};
+  SoftWatchdog remoteWatchdog_{60000UL};
 };
 
 extern Application application;

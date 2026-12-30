@@ -108,7 +108,14 @@ static void cancellation(Role role) {
       assert(playbackEngine.state()==State::IDLE&&playbackEngine.intervalDuration()==0);
       assert(delays.empty()&&EEPROM.updates.empty());
       clearTrace();mockMillis+=1000000;application.service();
-      assert(outputController.logicalSignal()==value&&gpioEvents.empty()&&Serial.output.empty());
+      if(role==Role::SLAVE&&value) {
+        assert(!outputController.logicalSignal()&&!playbackEngine.enabled());
+        assert(Serial.output=="Remote manual-control timeout\n"&&pinWrites[C::PIN_RED]==HIGH);
+      } else {
+        assert(outputController.logicalSignal()==value&&gpioEvents.empty()&&Serial.output.empty());
+      }
+      if(role==Role::MASTER) assert(radio.tx==std::vector<Packet>{radioControl(Type::MANUAL_REFRESH,value)});
+      else assert(radio.tx.empty());
       ++cases;
     }
   }
@@ -351,7 +358,9 @@ static void resumeCommand(Role role) {
   fixture(role,"E");command("^\n");mockMillis+=100;command("^0\n");
   mockMillis+=10000;application.service();
   assert(!playbackEngine.enabled()&&!outputController.logicalSignal());
-  for(auto p:radio.tx)assert(packetType(p)==Type::MANUAL_SET);
+  if(role==Role::MASTER) {
+    assert(radio.tx==std::vector<Packet>({radioControl(Type::MANUAL_SET,0),radioControl(Type::MANUAL_REFRESH,0)}));
+  } else assert(radio.tx.empty());
   ++cases;
 }
 static void rolloverAndLateService() {

@@ -217,6 +217,9 @@ void Application::setMode(Mode mode) {
   if (mode_ == Mode::RECEIVING && mode != Mode::RECEIVING) {
     radioTransport.cancelReceive();
   }
+  if (mode != Mode::LOCAL_KEY && mode != Mode::LOCAL_SERIAL) {
+    manualRefreshTimer_.stop();
+  }
   mode_ = mode;
   syncAfterPause_ = false;
   playbackEngine.setEnabled(mode == Mode::PLAYBACK);
@@ -228,8 +231,16 @@ void Application::publishMessage() {
 }
 
 void Application::resumeMessage() {
+  const bool sendOff = configuration.role() == Configuration::Role::MASTER &&
+                       localManualActive() && outputController.logicalSignal();
   setMode(Mode::PLAYBACK);
   outputController.setOutput(false);
+  if (sendOff) {
+    checkTransmission(radioTransport.transmitControl(Type::MANUAL_SET, false));
+    if (outputController.faultActive()) {
+      return;
+    }
+  }
   serialConsole.println(F("-- Resuming message output"));
   playbackEngine.restartAfterPause();
   syncAfterPause_ = messageStore.messageLength() > 0;
@@ -267,8 +278,11 @@ void Application::setManualOutput(bool value) {
 
 void Application::setManualKeyState(bool value) {
   manualControl.setState(value);
-  if (configuration.transmitMode()) {
+  if (configuration.role() == Configuration::Role::MASTER) {
     checkTransmission(radioTransport.transmitControl(Type::MANUAL_SET, value));
+    if (!outputController.faultActive()) {
+      manualRefreshTimer_.start();
+    }
   }
 }
 
@@ -290,6 +304,40 @@ void Application::serviceLocalKey() {
   }
 }
 
+bool Application::localManualActive() const {
+  return mode_ == Mode::LOCAL_KEY || mode_ == Mode::LOCAL_SERIAL;
+}
+
+bool Application::remoteManualOn() const {
+  return mode_ == Mode::REMOTE_MANUAL && outputController.logicalSignal();
+}
+
+void Application::serviceManualRefresh() {
+  if (manualRefreshTimer_.expired()) {
+    checkTransmission(radioTransport.transmitControl(Type::MANUAL_REFRESH, outputController.logicalSignal()));
+    if (!outputController.faultActive()) {
+      // Start from the current time; never catch up by sending stale refreshes.
+      manualRefreshTimer_.restart();
+    }
+  }
+}
+
+void Application::setRemoteManual(bool value) {
+  setMode(Mode::REMOTE_MANUAL);
+  manualControl.setState(value);
+  if (value) {
+    remoteWatchdog_.kick();
+  }
+}
+
+void Application::serviceRemoteTimeout() {
+  if (remoteManualOn() && remoteWatchdog_.expired()) {
+    manualControl.setState(false);
+    setMode(Mode::PAUSED);
+    radioError(F("Remote manual-control timeout"));
+  }
+}
+
 void Application::serviceTransmitter() {
   // An accepted serial mode change wins over a simultaneous key event.
   const bool modeChanged = serialConsole.available() && serialConsole.processInput();
@@ -299,6 +347,7 @@ void Application::serviceTransmitter() {
   if (!modeChanged) {
     serviceLocalKey();
   }
+  serviceManualRefresh();
   if (playbackEngine.service() && syncAfterPause_) {
     syncAfterPause_ = false;
     checkTransmission(radioTransport.transmitMessage());
@@ -306,7 +355,10 @@ void Application::serviceTransmitter() {
 }
 
 void Application::serviceReceiver() {
+  serviceRemoteTimeout();
   const RadioTransport::ReceiveEvent event = radioTransport.serviceReceive();
+  // A read may cross the watchdog deadline; don't accept a late ON refresh.
+  serviceRemoteTimeout();
   switch (event.result) {
     case Result::MESSAGE_STARTED:
       setMode(Mode::RECEIVING);
@@ -330,8 +382,18 @@ void Application::serviceReceiver() {
     case Result::CONTROL:
       switch (event.type) {
         case Type::MANUAL_SET:
-          setMode(Mode::REMOTE_MANUAL);
-          manualControl.setState(event.value);
+          setRemoteManual(event.value);
+          break;
+        case Type::MANUAL_REFRESH:
+          if (event.value) {
+            if (remoteManualOn()) {
+              remoteWatchdog_.kick();
+            }
+          } else if (remoteManualOn() || mode_ == Mode::PLAYBACK) {
+            // Recover a missed OFF, but do not interrupt an active assembly
+            // or change an already paused or remote-OFF state.
+            setRemoteManual(false);
+          }
           break;
         case Type::SPEED:
           if (!setSpeed(event.value, Source::RADIO_PACKET)) {
@@ -347,12 +409,13 @@ void Application::serviceReceiver() {
           setFollow(event.value, Source::RADIO_PACKET);
           break;
         default:
-          // MANUAL_REFRESH is deliberately not acted on until step 4.4.
           break;
       }
       break;
     case Result::NONE:
       break;
   }
+  // Settings may entail a synchronous EEPROM write or console diagnostic.
+  serviceRemoteTimeout();
   playbackEngine.service();
 }

@@ -294,13 +294,18 @@ static void commandPriority(Role role) {
   fixture(role,true);
   key(LOW);radio.tx.clear();
   command("^");
-  assert(!application.localKeyActive()&&!outputController.logicalSignal()&&radio.tx.empty());
+  assert(!application.localKeyActive()&&!outputController.logicalSignal());
+  if(role==Role::MASTER) assert(radio.tx==std::vector<Packet>{radioControl(Type::MANUAL_SET,0)});
+  else assert(radio.tx.empty());
   mockMillis+=10;application.service();
   assert(!application.localKeyActive()&&playbackEngine.state()==PlaybackEngine::State::MESSAGE_PAUSE);
   key(HIGH);key(LOW);key(HIGH);
   mockMillis+=messageStore.pauseDuration();application.service();
   assert(application.localKeyActive()&&!outputController.logicalSignal());
-  for(auto p:radio.tx) assert(packetType(p)==Type::MANUAL_SET);
+  if(role==Role::MASTER) {
+    assert(radio.tx==std::vector<Packet>({radioControl(Type::MANUAL_SET,0),radioControl(Type::MANUAL_SET,1),
+                                        radioControl(Type::MANUAL_SET,0),radioControl(Type::MANUAL_REFRESH,0)}));
+  } else assert(radio.tx.empty());
   ++nCases;
   fixture(role,true,false);
   key(LOW);radio.tx.clear();
@@ -308,8 +313,11 @@ static void commandPriority(Role role) {
   assert(!application.localKeyActive()&&playbackEngine.state()==PlaybackEngine::State::IDLE);
   assert(delays==(role==Role::MASTER?std::vector<uint32_t>{10}:std::vector<uint32_t>{}));
   delays.clear();checkLevel(HIGH);
-  assert(radio.tx.size()==(role==Role::MASTER?2:0));
-  if(role==Role::MASTER) assert(radio.tx==messagePackets(""));
+  if(role==Role::MASTER) {
+    auto expected=messagePackets("");
+    expected.insert(expected.begin(),radioControl(Type::MANUAL_SET,0));
+    assert(radio.tx==expected);
+  } else assert(radio.tx.empty());
   mockMillis+=10;application.service();assert(!application.localKeyActive());
   ++nCases;
   // An invalid command completed on the same iteration must not suppress the key.

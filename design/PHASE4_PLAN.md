@@ -1,6 +1,6 @@
 # Phase 4 — Integration and verification: detailed implementation proposals
 
-Status: steps 4.1–4.3 implemented; subsequent steps remain proposals for review.
+Status: steps 4.1–4.4 implemented; subsequent steps remain proposals for review.
 
 Baseline: `PHASE3`, commit `9e50e06` on `v7`. Preserve the tag and `main`.
 The detailed requirements and architecture remain in [V7.md](V7.md),
@@ -539,11 +539,11 @@ a later valid explicit ON or successful deliberate new message can recover.
 | Deadline at 60,000 ms without eligible ON | PAUSED OFF, diagnostic and finite error indication |
 | Later explicit MANUAL_SET ON or successful deliberate message | Eligible recovery without an intervening OFF |
 
-An OFF refresh must never assert output. Confirm the edge case of a stale
-OFF refresh during message assembly at the 4.4 review: the proposed behavior
-is to ignore it while RECEIVING (already safely OFF), so a refresh alone
-does not cancel a new transaction; a valid explicit MANUAL_SET OFF does
-supersede that transaction. Preserve the agreed role/fault precedence and
+An OFF refresh must never assert output. Agreed and implemented: ignore
+OFF refresh while RECEIVING (already safely OFF), so a refresh alone does
+not cancel a new transaction; a valid explicit MANUAL_SET OFF does supersede
+that transaction. An OFF refresh also leaves PAUSED or REMOTE_MANUAL OFF
+unchanged; in PLAYBACK or REMOTE_MANUAL ON, it establishes remote OFF. Preserve the agreed role/fault precedence and
 do not introduce replay metadata. Timing and follower commands must retain
 remote manual ownership and the current signal; they do not reset the
 watchdog. In rare synchronous saves re-evaluate timeout/fault after the save.
@@ -708,12 +708,12 @@ status, but cannot declare the actual radio system fully verified.
 - 4.3: agreed and implemented: synchronous message sending with 10 ms
   between packets, one-frame-per-pass RX dispatch, and malformed active
   DATA/END abort policy. No change to EEPROM or serial grammar.
-- 4.4: refresh/timeout integration and safe handling of an OFF refresh
-  during active message assembly, plus TX path if needed for frequent
-  manual refresh. No unverified driver rewrite or automated retransmission.
+- 4.4: implemented and agreed: 100 ms refresh and 60 s remote watchdog,
+  safe OFF refresh handling during assembly and synchronous single-packet
+  TX retained pending hardware measurements. No automated retransmission.
 - 4.5: direct D7 startup pulse only.
 - 4.6–4.7: evidence and disposition for remaining audit items and any
   hardware-dependent decisions.
 
-Steps 4.1–4.3 are implemented; the remaining steps are proposals, not
-release authorization. The next step for detailed review and approval is 4.4.
+Steps 4.1–4.4 are implemented; the remaining steps are proposals, not
+release authorization. The next step for detailed review and approval is 4.5.

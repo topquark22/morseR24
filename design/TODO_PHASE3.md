@@ -142,7 +142,8 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   rejected/settings commands do not exit transmitter local-key mode, and
   slave local-key mode ignores USB input and all radio traffic until reset.
   Host tests cover edge-triggered take-over, command priority and editor exit
-  (LP-02, LP-03). Physical verification and remote manual integration remain.
+  (LP-02, LP-03). User confirmed slave-key takeover, ignored incoming message
+  and reset-only exit on actual hardware. Other physical mode checks remain.
 - Acceptance: neither rejected nor incomplete ordinary control input causes
   cancellation/restart, cursor reset, a new pause, output ownership change,
   EEPROM writes or setting transmission. Preserve explicit mode-changing
@@ -198,8 +199,10 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   success after correcting the A5 jumper in separate link diagnostics).
 - [ ] Test master/slave transport, synchronization, receive rollback, control
   packets, follower continuity and fault diagnostics on the restored link.
-  Full physical radio verification of steps 2.8–2.9, Phase 3 and Phase 4
-  remains outstanding.
+  User reports working v7 radio communication after 4.3; full physical
+  boundary/loss/recovery and timing verification remains outstanding.
+- [x] Implement remote manual refresh and timeout in step 4.4; host tests
+  exercise loss, deadline/rollover, editor silence and mode priority.
 - [ ] Verify the agreed Phase 4 mode policy, remote manual-control refresh
   and one-minute timeout, radio/control service latency, auxiliary controller
   (FR-12) and existing USB workflow as specified in the implementation plan.
