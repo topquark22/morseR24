@@ -92,23 +92,10 @@ void loop() {
   Serial.print(F(": "));
 
   // One-way transmission: TX completion is not proof of reception.
-  bool txOK, txFail, rxReady;
-  radio.whatHappened(txOK, txFail, rxReady);
-  radio.startWrite(packet, sizeof(packet), false);
-  unsigned long started = millis();
-  do {
-    radio.whatHappened(txOK, txFail, rxReady);
-    if (txOK || txFail) {
-      break;
-    }
-    delay(1);
-  } while (millis() - started < 100);
-
-  if (txOK && !txFail) {
+  if (radio.write(packet, sizeof(packet))) {
     Serial.println(F("completed (unconfirmed)"));
   } else {
-    radio.flush_tx();
-    Serial.println(txFail ? F("FAIL: TX error") : F("FAIL: TX timeout"));
+    Serial.println(F("FAIL: radio.write()"));
   }
 
   delay(1000);
