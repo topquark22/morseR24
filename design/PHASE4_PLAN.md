@@ -1,12 +1,12 @@
 # Phase 4 — Integration and verification: detailed implementation proposals
 
-Status: steps 4.1–4.5 implemented; subsequent steps remain proposals for review.
+Status: steps 4.1–4.5 implemented; 4.6 software audit performed with follow-up as recorded below. Step 4.7 physical verification remains.
 
 Baseline: `PHASE3`, commit `9e50e06` on `v7`. Preserve the tag and `main`.
 The detailed requirements and architecture remain in [V7.md](V7.md),
 [RADIO.md](RADIO.md), [OUTPUT.md](OUTPUT.md), [PLAYBACK.md](PLAYBACK.md) and
-[SERIAL.md](SERIAL.md). This document expands Phase 4 of
-[IMPLEMENTATION.md](IMPLEMENTATION.md) into independently reviewable steps.
+[SERIAL.md](SERIAL.md). This document records the original detailed proposals and their implementation decisions for Phase 4 of
+[IMPLEMENTATION.md](IMPLEMENTATION.md). Completed step proposals are retained as history; subsequent agreed decisions describe the implemented behavior.
 Track the outstanding findings in [TODO_PHASE3.md](TODO_PHASE3.md) and the
 chronological technical debt in [LONG_PASTA.md](LONG_PASTA.md).
 
@@ -712,12 +712,12 @@ the new wire protocol. If the hardware remains unavailable, we can
 finish Phase 4 software work and explicitly record its conditional test
 status, but cannot declare the actual radio system fully verified.
 
-## 10. Decisions to confirm at the individual step reviews
+## 10. Decisions and audit disposition
 
-- 4.1: final minimal representation of mode ownership, exact service/edge
+- 4.1: implemented; minimal representation of mode ownership, exact service/edge
   priority, startup-held and editor-exit rebasing. No separate held-key
   lockout flag or redesign of the console/editor.
-- 4.2: codec interface/name, CRC integration and test vectors. No change
+- 4.2: implemented; RadioProtocol and portable CRC with host test vectors. No change
   to the agreed wire format.
 - 4.3: agreed and implemented: synchronous message sending with 10 ms
   between packets, one-frame-per-pass RX dispatch, and malformed active
@@ -726,8 +726,18 @@ status, but cannot declare the actual radio system fully verified.
   safe OFF refresh handling during assembly and synchronous single-packet
   TX retained pending hardware measurements. No automated retransmission.
 - 4.5: implemented; direct D7 startup pulses only, host verification complete.
-- 4.6–4.7: evidence and disposition for remaining audit items and any
-  hardware-dependent decisions.
+- 4.6: final software audit performed; host regressions pass, including
+  the receive deadline correction and independent timing settings.
+  - Item 1 (EEPROM utility documentation): Won't fix, as intended.
+  - Item 2 (RX deadline after reading a frame): fixed with regression tests.
+  - Items 3 and 6: README updated, including v7 protocol incompatibility.
+  - Item 4 (auxiliary startup example): Won't fix.
+  - Item 5 (slave follower diagnostics): open.
+  - Item 7: design documentation reconciled with implementation.
+- 4.7: physical verification and target build/resource measurements remain.
+  The user has confirmed working message delivery, remote manual control
+  and slave startup beeps; intermittent radio packet loss is a separate
+  hardware investigation. Do not equate host regression success with
+  complete physical verification.
 
-Steps 4.1–4.5 are implemented; the remaining steps are proposals, not
-release authorization. The next step for detailed review and approval is 4.6.
+No release or merge is authorized by this plan.

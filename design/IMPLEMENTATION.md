@@ -1,6 +1,6 @@
 # morseR24 v7 — Implementation plan
 
-Status: agreed implementation strategy; no implementation authorized by this document
+Status: Phases 1–3 and steps 4.1–4.5 implemented; Phase 4 software audit performed, follow-up and physical verification remain.
 Parent design: [V7.md](V7.md), especially sections 2, 4.1 and 11.
 Development branch: `v7`
 
@@ -169,7 +169,9 @@ not change the wire format, EEPROM, local slave key policy or output mapping.
 Host verification covers timeout, refresh and mode priority; physical cadence,
 timeout and key latency remain for 4.7.
 
-Step 4.5 implements optional FR-14 (nice to have): directly drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern (one 100 ms pulse for master, two for slave separated by a 100 ms LOW gap). Normal signal outputs, follower setting, standalone and fault behavior are unchanged. Host regressions verify the pulse traces and output isolation; physical verification remains pending.
+Step 4.5 implements optional FR-14 (nice to have): directly drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern (one 100 ms pulse for master, two for slave separated by a 100 ms LOW gap). Normal signal outputs, follower setting, standalone and fault behavior are unchanged. Host regressions verify the pulse traces and output isolation; user verified the slave startup beeps; the remaining physical checks are pending.
+
+Step 4.6 software audit: items 1 (EEPROM utility documentation) and 4 (auxiliary startup example) are Won't fix; item 2 (receive inactivity deadline after the RF read) is fixed with regression tests; items 3 and 6 (README) and 7 (design documentation) are addressed. Item 5 (slave follower diagnostics) remains open. Step 4.7 physical verification and target resource measurements remain outstanding.
 
 Verify all mandatory functional requirements, including FR-12 (auxiliary controller and existing USB workflow), and the non-functional requirements in V7.md. Work through the detailed verification plans in each design document, with particular emphasis on:
 
@@ -191,4 +193,4 @@ Tune proposed timing values only as needed based on measured hardware behavior. 
 - Keep the agreed hardware, serial and EEPROM constraints throughout; do not silently expand the scope or change the public interface.
 - Update README and other user-facing documentation to match verified v7 behavior before release. Do not merge, bump versions or create release tags without separate authorization.
 
-This document records the implementation plan only. No source, firmware behavior or release version is changed by its creation.
+This document records the implementation history, agreed plan and remaining verification; it does not authorize release.

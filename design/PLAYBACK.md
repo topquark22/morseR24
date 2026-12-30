@@ -1,6 +1,6 @@
 # morseR24 v7 — Non-blocking Message Playback Engine
 
-Status: agreed detailed design; no v7 playback implementation
+Status: implemented cooperative playback; target waveform and service-latency measurements remain.
 Parent design: [V7.md](V7.md), especially sections 3.3, 4, 5 and 6.
 Development branch: `v7`
 
@@ -241,7 +241,8 @@ An empty committed message is IDLE and stays OFF; it does not repeatedly arm pau
 | MARK | ON | Armed | A dot or dash is active, with a defined duration. |
 | SPACE | OFF | Armed | Intra-element, trailing, literal-space or invalid-character silence. |
 | MESSAGE_PAUSE | OFF | Armed | A complete message has finished, an explicit resume was requested, or a validated timing change has been saved; start the next full message after P. |
-| SUSPENDED | Not an output owner | Reset | Cancelled/disabled. Application controller owns the output and must explicitly start playback again. |
+
+Playback enablement is separate from the phase state. Disabling playback resets the timer and cursor to IDLE; Application then owns the output.
 
 ```mermaid
 stateDiagram-v2
@@ -254,12 +255,10 @@ stateDiagram-v2
     MARK --> SPACE: mark elapsed
     SPACE --> PREPARE: silence elapsed
     MESSAGE_PAUSE --> PREPARE: pause elapsed / reset cursor
-    SUSPENDED --> PREPARE: explicit start nonempty
-    SUSPENDED --> MESSAGE_PAUSE: explicit resume or timing-change restart nonempty
-    SUSPENDED --> IDLE: explicit start empty
+    IDLE --> MESSAGE_PAUSE: explicit resume or timing-change restart nonempty
 ```
 
-From **any** state, cancellation immediately resets the timer, releases the playback output request in the OFF state and enters SUSPENDED (or IDLE when clearing playback entirely). A restart is an explicit cancellation followed by start; it never waits for the old phase. When a valid timing change is accepted in playback mode, cancel and save, then bind the new timing snapshot and enter MESSAGE_PAUSE for a full P before preparing the first character. On explicit `^`, enter the same MESSAGE_PAUSE state for the full configured P before restarting; the application may submit the one pending master synchronization when this pause expires. Reuse the existing phase timer, not an additional pause timer. A nonempty message is necessary to restart; an empty one remains idle.
+From **any** state, cancellation immediately resets the timer, releases the playback output request in the OFF state and returns to IDLE with playback disabled. A restart is an explicit cancellation followed by start; it never waits for the old phase. When a valid timing change is accepted in playback mode, cancel and save, then bind the new timing snapshot and enter MESSAGE_PAUSE for a full P before preparing the first character. On explicit `^`, enter the same MESSAGE_PAUSE state for the full configured P before restarting; the application may submit the one pending master synchronization when this pause expires. Reuse the existing phase timer, not an additional pause timer. A nonempty message is necessary to restart; an empty one remains idle.
 
 When a MARK ends, request OFF on that same service call. The following space is known from the current cursor (T between marks or the character's trailing gap) and can be armed immediately; there is no need to scan future characters before deasserting the output. On SPACE expiration, bounded preparation may produce the next mark or another silence. If it produces a modifier/event only, remain safely OFF in PREPARE until the next service call.
 
@@ -279,7 +278,7 @@ The GPIOUtils 2.4.4 public API supports:
 
 Use the zero-delay constructor configuration, so false from `read()` in an armed MARK/SPACE/MESSAGE_PAUSE means expiration rather than a pending start. The playback state records whether the timer is armed; do not interpret false while idle as a new timeout event. Do not call `trigger()` on every update or modify the active phase duration. Both would prevent a well-defined phase end.
 
-The library timer itself reads `millis()` and determines expiration by unsigned elapsed-time subtraction, which is safe across ordinary counter rollover. It does not generate callbacks or own GPIO. A separate `PulseGenerator` per character or `TimedOutput` per pin is unnecessary; multiple timers controlling the same signal would make it harder to maintain output ownership and spacing.
+Long durations are divided into intervals no larger than UINT32_MAX/2, with the remaining duration tracked by PlaybackEngine; no physical edge occurs at an intermediate interval boundary. The library timer itself reads `millis()` and determines expiration by unsigned elapsed-time subtraction, which is safe across ordinary counter rollover. It does not generate callbacks or own GPIO. A separate `PulseGenerator` per character or `TimedOutput` per pin is unnecessary; multiple timers controlling the same signal would make it harder to maintain output ownership and spacing.
 
 ### 5.3 Phase transitions and physical edge timing
 
@@ -312,7 +311,7 @@ The mode controller owns all decisions in this table; the playback engine provid
 | New valid local message committed | Cancel old playback before replacing its buffer and saving. Start the new committed message from its beginning once permitted. |
 | Valid received message committed | Same as local commit. No partial radio assembly reaches the encoder; slave local-key mode ignores all packets until reset. |
 | New local edit/receive transaction underway | Suspend playback and deassert output only on the device doing the editing or receiving. Entering or remaining in the master editor initiates no radio traffic and does not interrupt autonomous slave playback. Do not preserve the affected device's waveform timing or cursor position during the update. Do not replace the active message until validated. |
-| Failed / incomplete radio message reception | Discard staged text; retain the previous committed message in RAM and EEPROM. Keep the engine SUSPENDED and logical output OFF. Do not restart until explicit resume (normally successful ^ synchronization or a new valid received message); a deliberate newer manual command can take ownership as usual. |
+| Failed / incomplete radio message reception | Discard staged text; retain the previous committed message in RAM and EEPROM. Keep the engine disabled and logical output OFF. Do not restart until explicit resume (normally successful ^ synchronization or a new valid received message); a deliberate newer manual command can take ownership as usual. |
 | Serial clear / received explicit empty message | Cancel, request OFF, clear the committed message through the store; remain idle. |
 | `^0`, `^1`, local code-key takeover or corresponding valid remote manual state | Cancel current playback and hand ownership to manual control, without waiting for a dot, dash, character or pause. Engine remains suspended. On a slave, local key takeover discards incomplete staging and ignores all radio traffic until physical reset. |
 | `^` resume/synchronize | Cancel/reset and enter MESSAGE_PAUSE for the full configured P, then start committed playback from the beginning once the controller permits. In master mode initiate the one message-only synchronization at pause expiry, without changing any settings; the slave starts on successful message commit without an extra pause. Empty message remains idle and may synchronize immediately. No legacy 6T guard. |
@@ -409,14 +408,7 @@ The agreed design favors straightforward cooperation over a scheduler framework 
 2. Measure jitter tolerance and determine the response to significant missed deadlines. The independent timing bounds are agreed in section 5.4.
 3. **Agreed:** Commas in chess mode remain invalid. The unreachable legacy comma branch was removed; preserve ordinary invalid-character behavior.
 4. **Agreed:** Manual takeover and update cancellation follow OUTPUT.md: transmitter edge-triggered key entry, exclusive editor, and reset-only slave local-key mode ignoring radio traffic. Explicit `^` resume uses the full P pause and synchronizes only the message. Genuinely invalid initialized EEPROM is a persistent FAULT, not an automatic fallback.
-5. Decide whether adjacent silence phases need bounded coalescing for measured timing accuracy; prefer the simplest correct implementation.
-6. Choose final class/file names and public or internal interface details after checking compiled memory use and testability.
+5. Keep the current simple phase implementation unless physical timing measurements justify a change.
+6. Encoder and PlaybackEngine are implemented; measure target memory use and timing as part of verification.
 
-Suggested implementation sequence (not authorized by this document alone):
-
-- First create the deterministic streaming encoder and its tests, with no GPIO or radio dependencies.
-- Add the GPIOUtils one-shot playback phase state machine and test it with a mock clock and logical output sink.
-- Integrate it with the mode/output controller in standalone operation, keeping the supported pin assignments and stored messages.
-- Verify waveforms and cancellation on hardware before integrating the new radio transport and serial parser.
-
-No code, public commands, EEPROM data or release version is changed by this design document.
+Implementation and host regressions are complete. The remaining work is the physical verification in section 8.3.

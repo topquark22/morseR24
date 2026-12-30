@@ -1,6 +1,6 @@
 # morseR24 v7 — Non-blocking Serial Input and Command Parser
 
-Status: agreed detailed design; no implementation
+Status: implemented; retain the exclusive blocking editor and verify physical serial throughput.
 Parent design: [V7.md](V7.md), especially sections 2, 4 and 8.
 Related designs: [PLAYBACK.md](PLAYBACK.md), [RADIO.md](RADIO.md)
 Development branch: `v7`
@@ -22,7 +22,7 @@ The console is not an RPC service. Output diagnostics are human-readable; preser
 
 ### 1.1 Baseline behavior and defects
 
-The existing `morse/morse_xmit.cpp` uses a 64-byte `line` buffer, accepts at most 63 bytes per read, strips CR/LF, then waits 10 ms after each byte. It waits indefinitely for additional message lines, discards the previously active text when editing starts, and can truncate text or interpret a burst suffix as another command. It identifies commands by the first byte at top level; subsequent lines in message entry are always text. It accepts unsigned decimal timing values without checking arithmetic overflow.
+The v6-era `morse/morse_xmit.cpp` used a 64-byte `line` buffer, accepts at most 63 bytes per read, strips CR/LF, then waits 10 ms after each byte. It waits indefinitely for additional message lines, discards the previously active text when editing starts, and can truncate text or interpret a burst suffix as another command. It identifies commands by the first byte at top level; subsequent lines in message entry are always text. It accepts unsigned decimal timing values without checking arithmetic overflow.
 
 The documented workflow is to enter one or more lines of up to 63 characters and submit a blank line to commit. The normal storage capacity is 239 data bytes plus NUL (despite the README's historical 240-character description). The old code also commits automatically when 239 bytes have accumulated; v7 intentionally removes that quirk and always waits for the terminating blank line (section 5.3).
 
@@ -240,9 +240,9 @@ Before starting an exclusive local edit, leave only the transmitter's own manual
 
 Preserve existing useful prompts/instructions, message preview followed by the '<' indicator, clear/commit and timing/manual/follower reports, and playback diagnostics. The preview represents the accumulated staged text, not the old committed text. Output formatting changes must not require a new input workflow.
 
-Serial TX can block once its ring is full even when RX parsing is non-blocking. Use a small bounded writer serviced from the loop, testing `Serial.availableForWrite()` and writing at most the available space and a fixed byte budget. Keep constant text in flash. Avoid constructing arbitrary String objects or enqueueing full previews/messages. Stream a preview from the shared staging buffer with an explicit offset and bounded length; ensure the view stays valid while it is used. If another line arrives or the edit completes/fails, coalesce/cancel an obsolete preview before reusing that buffer. Prefer the latest valid preview rather than requiring all old previews to finish. Normal human-paced input should display the preview and '<' as before.
+Serial TX can block once its ring is full even when RX parsing is non-blocking. Ordinary command input is bounded to 64 bytes per service. Text entry uses blocking line collection from the first non-command byte. Playback character/newline logging and receive diagnostics check `Serial.availableForWrite()` and may omit nonessential output rather than delaying normal service. Keep constant text in flash.
 
-Prioritize command/commit/error feedback and current edit preview above repetitive playback character logging. During exclusive editing, no playback/key/radio service deadlines apply to preview output; the only reason to pace it is to preserve serial input and useful editor feedback. Coalesce/drop nonessential diagnostics during bursts; do not allow a full log queue to block parsing, playback, key or radio service. Do not claim a radio transmission was remotely committed; distinguish local command success from local TX failure or unconfirmed transmission.
+Rare explicit command feedback and exclusive editor prompts, previews and commit/error diagnostics remain synchronous. No diagnostic queue, incremental preview writer or preview cancellation mechanism is required: the blocking editor prints the retained staged text followed by '<' and the `> ` prompt before accepting another line. Do not claim a radio transmission was remotely committed; distinguish local command success from local TX failure or unconfirmed transmission.
 
 ## 7. Memory and validation boundaries
 
@@ -266,7 +266,7 @@ Feed byte arrays in arbitrary bounded service chunks with injected time and appl
 | Message entry | Single/multiline concatenation, modifiers and whitespace, blank commit/clear, 238/239 bytes pending without commit until blank line, verify no EEPROM write/TX/restart on reaching 239, successful blank-line commit of all 239 bytes, truncation to remaining capacity on overflow, ignore subsequent nonempty lines at full capacity without losing staging, many lines over multiple iterations, invalid bytes before full capacity, leading 0xFF, rejected edit discards all staged text, error prompt, next line starts a fresh entry without an intervening blank, blank immediately after error deliberately clears old text and exits editing. Old committed message survives failure until an explicit subsequent commit or clear. |
 | State transitions | Edit starts in playback/manual/paused states; exclusive edit may suspend all other transmitter activities, with no key polling or manual keying; explicit resume with full configured P before restart, empty stored message, reset mid-edit, key held or released when editor exits (playback resumes without synthetic or replayed key transitions), failed local edit restarts with empty staging and output OFF, invalid top-level input, timing/follower setting while paused/manual, follower commands during playback on master/standalone and corresponding packets on slave preserve the current message position and do not insert a repetition pause, incomplete/invalid timing input during keying, full resulting P before restart after timing changes in playback (including repeated timing commands during that pause), same-value setting resend. No automatic exit from manual or resume after failed radio message. |
 | Role policy | Standalone has all local operations without RF; master sends each valid operation once, ^ sends unchanged text only and does not change any settings, boot sends nothing; slave USB is diagnostic only, including reset-only LOCAL_KEY with all radio traffic ignored. In FAULT verify specific console diagnostic and no command dispatch, output or EEPROM writes. |
-| Bounded service | Continuous input, long gaps, slow TX writer, coalesced preview, obsolete preview invalidation, event consumption and buffer bounds. No busy-wait, unbounded queue, stale buffer reference or repeated commit. |
+| Bounded service | Continuous ordinary input, long gaps, full TX buffer, best-effort playback and receive diagnostics, event consumption and buffer bounds. Verify the exclusive editor prints the retained staged text and does not commit repeatedly. No unbounded queue or busy-wait in ordinary command collection. |
 
 For each rejected input, verify unchanged active message, settings and EEPROM, with explicit mode behavior as defined above. Test the line collector separately from the grammar/editor, then test them together; parsing only whole strings does not establish non-blocking line correctness.
 
@@ -282,11 +282,9 @@ For each rejected input, verify unchanged active message, settings and EEPROM, w
 
 ## 9. Agreed decisions
 
-This document specifies the agreed incremental parser and editing model without implementing it. The following decisions are settled; service budgets remain subject to testing:
+The incremental ordinary parser and exclusive synchronous editor are implemented. The following decisions are settled; service budgets remain subject to testing:
 
 1. Agreed: timing commands do not exit key-driven manual mode; timing changes during playback wait the full resulting P before restart. Transmitter mode-changing commands exit keying regardless of the key level; only logical rising edges enter local manual-key mode, with no separate held-key gate. Editor mode does not sample the key or transmit; the slave independently plays its own message. Slave local keying follows the physical key and ignores all radio traffic and serial exits until physical reset. ^ synchronizes only the message. The agreed local edit-error policy clears staged text on invalid data before capacity is reached, reports the error and restarts message entry with output OFF; length overflow instead truncates and preserves staging. Radio reception failure retains the committed message and pauses output.
 2. The accepted `*s` and `*p` value ranges for new settings are agreed in section 4.1: both durations positive, with only uint32_t and derived-phase overflow limits. Genuinely invalid initialized EEPROM is a persistent FAULT with specific serial diagnostic and physical attention/reset, not automatic repair or substitution of defaults. Measure timing accuracy, service budgets, normal UART throughput and diagnostic behavior on hardware.
 
-Suggested implementation order after approval: deterministic line collector and tests; grammar and numeric validation; editor and bounded recovery; application command dispatch and persistence/transmission integration; bounded diagnostic writer and hardware verification. Keep the stages independently reviewable.
-
-No source code, serial input syntax, EEPROM layout, radio implementation or release version is changed by this document.
+Implementation and host regressions are complete; physical verification remains as specified in section 8.2.

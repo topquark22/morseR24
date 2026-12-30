@@ -99,7 +99,7 @@ Do not convert an operation to non-blocking merely to eliminate delay().
 - [ ] Verify timely service on the actual circuits, including during radio
   reception and normal concurrent activities.
 - Acceptance: restore the current follower state after one second without
-  needing another packet; repeated errors renew the indication. Do not
+  needing another packet; repeated errors coalesce without renewing the indication. Do not
   automatically resume playback after failed reception. Persistent faults
   remain latched and take precedence over transient indications.
 - Design: [OUTPUT.md](OUTPUT.md).
@@ -172,7 +172,7 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   100 ms slave pulses separated by 100 ms LOW. Keep the startup operation
   blocking and leave D5/D3 unchanged. Verify both roles and retain
   radio-disabled silence and FAULT behavior. Implemented in 4.5; host tests
-  verify D2/D7 levels during each delay. Physical verification remains pending.
+  verify D2/D7 levels during each delay. User confirmed the slave startup beeps; remaining physical verification is pending.
   See [V7.md](V7.md) and [OUTPUT.md](OUTPUT.md).
 
 ## Outstanding verification (not additional audit defects)
