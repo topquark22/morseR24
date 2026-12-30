@@ -206,6 +206,8 @@ bool Application::setFollow(uint32_t follow, Source source) {
   }
   if (source == Source::SERIAL_INPUT) {
     checkTransmission(radioTransport.transmitControl(Type::FOLLOWER, follow));
+  } else {
+    radioDiagnostic(follow ? F("\n-- Enabling secondary output") : F("\n-- Disabling secondary output"));
   }
   return true;
 }

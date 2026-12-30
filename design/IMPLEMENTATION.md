@@ -171,7 +171,7 @@ timeout and key latency remain for 4.7.
 
 Step 4.5 implements optional FR-14 (nice to have): directly drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern (one 100 ms pulse for master, two for slave separated by a 100 ms LOW gap). Normal signal outputs, follower setting, standalone and fault behavior are unchanged. Host regressions verify the pulse traces and output isolation; user verified the slave startup beeps; the remaining physical checks are pending.
 
-Step 4.6 software audit: items 1 (EEPROM utility documentation) and 4 (auxiliary startup example) are Won't fix; item 2 (receive inactivity deadline after the RF read) is fixed with regression tests; items 3 and 6 (README) and 7 (design documentation) are addressed. Item 5 (slave follower diagnostics) remains open. Step 4.7 physical verification and target resource measurements remain outstanding.
+Step 4.6 software audit: items 1 (EEPROM utility documentation) and 4 (auxiliary startup example) are Won't fix; item 2 (receive inactivity deadline after the RF read) is fixed with regression tests; items 3 and 6 (README) and 7 (design documentation) are addressed. Item 5 (slave follower diagnostics) is fixed: report accepted follower settings using the existing bounded receive diagnostic helper; regression tests cover both values, same-value resends and full UART buffers. Step 4.7 physical verification and target resource measurements remain outstanding.
 
 Verify all mandatory functional requirements, including FR-12 (auxiliary controller and existing USB workflow), and the non-functional requirements in V7.md. Work through the detailed verification plans in each design document, with particular emphasis on:
 

@@ -156,6 +156,40 @@ static void followerDuringPlayback(Role role) {
     }
   }
 }
+static void followerDiagnostics() {
+  for (bool initial : {false, true}) {
+    for (bool follow : {false, true}) {
+      for (int txSpace : {0, 47, 48, 64}) {
+        fixture(Role::SLAVE, "TE", initial);
+        enterPhase(State::MARK);
+        const auto interval = playbackEngine.intervalDuration();
+        const auto before = EEPROM.data;
+        const auto display = Serial.output;
+        mockMillis += interval / 2;
+        Serial.txSpace = txSpace;
+        radio.rx.push_back(radioControl(Type::FOLLOWER, follow));
+        application.service();
+        const std::string diagnostic = follow ? "\n-- Enabling secondary output\n" : "\n-- Disabling secondary output\n";
+        assert(Serial.output == display + (txSpace >= 48 ? diagnostic : ""));
+        assert(playbackEngine.state() == State::MARK && playbackEngine.intervalDuration() == interval);
+        assert(outputController.logicalSignal() && messageStore.followerEnabled() == follow);
+        assert(pinWrites[C::PIN_OUT2] == follow && pinWrites[C::PIN_RED] == LOW);
+        assert(EEPROM.data[248] == follow);
+        for (size_t i = 0; i < before.size(); i++) {
+          if (i != 248) assert(EEPROM.data[i] == before[i]);
+        }
+        assert(radio.tx.empty() && radio.rx.empty() && delays.empty());
+        mockMillis += interval - interval / 2 - 1;
+        application.service();
+        assert(playbackEngine.state() == State::MARK && outputController.logicalSignal());
+        mockMillis++;
+        application.service();
+        assert(!outputController.logicalSignal() && playbackEngine.state() == State::SPACE);
+        ++cases;
+      }
+    }
+  }
+}
 static void followerEveryInterval(Role role) {
   const std::string message="E$5_ E%a";
   const unsigned commands=role==Role::SLAVE?2:4;
@@ -409,6 +443,7 @@ int main() {
     cancellation(role);followerDuringPlayback(role);followerEveryInterval(role);timingChange(role);
     if(role!=Role::SLAVE) {partialCommands(role);editorWhilePlaying(role);idleWithCommands(role);resumeCommand(role);}
   }
+  followerDiagnostics();
   radioDuringMark();rolloverAndLateService();statusAndBackpressure();
   std::cout<<cases<<" cooperative playback, cancellation, input, radio, timing and diagnostics cases passed\n";
 }

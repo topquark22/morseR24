@@ -732,7 +732,8 @@ status, but cannot declare the actual radio system fully verified.
   - Item 2 (RX deadline after reading a frame): fixed with regression tests.
   - Items 3 and 6: README updated, including v7 protocol incompatibility.
   - Item 4 (auxiliary startup example): Won't fix.
-  - Item 5 (slave follower diagnostics): open.
+  - Item 5 (slave follower diagnostics): fixed with bounded confirmation
+    and regression tests; no change to radio or playback behavior.
   - Item 7: design documentation reconciled with implementation.
 - 4.7: physical verification and target build/resource measurements remain.
   The user has confirmed working message delivery, remote manual control
