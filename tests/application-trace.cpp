@@ -82,11 +82,10 @@ int main(int argc,char**argv) {
     queue(std::string("X\0Y",3)+"\n\n");loop();record("clear after error");
     command("ABC\n\n");
     loop();record("gate");loop();record("playback");
-    // A held key exits on a pending serial command and waits out the pause (legacy).
+    // A held key takes over without waiting through the repetition pause.
     pinInputs[Configuration::PIN_BUTTON_]=LOW;
-    serialAvailableHook=[] {if(outputController.logicalSignal()){queue("^0\n");serialAvailableHook=nullptr;}};
-    playbackEngine.playMessage();record("nested key");
-    pinInputs[Configuration::PIN_BUTTON_]=HIGH;loop();record("manual off");
+    playbackEngine.playMessage();record("key takeover");
+    pinInputs[Configuration::PIN_BUTTON_]=HIGH;queue("^0\n");loop();record("manual off");
   } else {
     loop();record("initial playback");
     checks=0;radioAvailableHook=followerRadio;loop();record("mid-playback follower");

@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Configuration.h"
+#include <GPIOUtils.h>
+
 class ManualControl {
 public:
   void begin();
@@ -8,8 +11,13 @@ public:
   // Apply the accepted manual state. Application decides whether to transmit it.
   void setState(bool value);
 
-  // Retain the existing blocking keying loop until the cooperative conversion.
-  void runKeyMode();
+  bool beginKeyMode();
+  void sampleKey();
+  bool buttonDepressed() const;
+  bool buttonReleased() const;
+
+private:
+  Debounce key_{Configuration::PIN_BUTTON_, INPUT_PULLUP, 5};
 };
 
 extern ManualControl manualControl;

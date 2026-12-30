@@ -24,16 +24,19 @@ public:
   void finishMessageEdit();
   void setManualOutput(bool value);
 
-  // Transitional calls from the blocking playback and manual-key loops.
+  // Transitional calls from blocking playback.
   bool playbackInterrupted();
-  bool manualKeyInterrupted();
-  void setManualKeyState(bool value);
+  bool localKeyActive() const { return localKeyActive_; }
 
 private:
+  bool serviceLocalKey();
+  void setManualKeyState(bool value);
   void serviceTransmitter();
   void serviceReceiver();
   void dispatchRadioPacket();
   void publishMessage();
+
+  bool localKeyActive_ = false;
 
   // Preserve the legacy one-idle-iteration gate after an editor commit.
   bool skipPlaybackOnce_ = false;

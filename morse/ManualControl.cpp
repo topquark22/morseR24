@@ -1,9 +1,6 @@
 #include "ManualControl.h"
-#include "Application.h"
 #include "Configuration.h"
 #include "OutputController.h"
-#include "SerialConsole.h"
-#include <GPIOUtils.h>
 
 ManualControl manualControl;
 
@@ -19,20 +16,19 @@ void ManualControl::setState(bool value) {
   outputController.setOutput(value);
 }
 
-void ManualControl::runKeyMode() {
-  serialConsole.println(F("Manual mode"));
-  Debounce key(Configuration::PIN_BUTTON_, INPUT_PULLUP, 5);
-  key.begin();
-  int prevValue = -1;
-  while (1) {
-    int value = !key.read();
-    if (value != prevValue) {
-      prevValue = value;
-      application.setManualKeyState(value);
-    }
-    if (application.manualKeyInterrupted()) {
-      serialConsole.println(F("Exiting manual mode"));
-      return;
-    }
-  }
+bool ManualControl::beginKeyMode() {
+  key_.begin();
+  return !key_.stable();
+}
+
+void ManualControl::sampleKey() {
+  key_.read();
+}
+
+bool ManualControl::buttonDepressed() const {
+  return key_.fell();
+}
+
+bool ManualControl::buttonReleased() const {
+  return key_.rose();
 }

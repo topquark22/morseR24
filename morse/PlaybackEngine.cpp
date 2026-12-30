@@ -60,5 +60,7 @@ void PlaybackEngine::playMessage() {
     }
   }
   serialConsole.println();
-  delay(messageStore.pauseDuration());
+  if (!application.localKeyActive()) {
+    delay(messageStore.pauseDuration());
+  }
 }

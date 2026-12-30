@@ -33,7 +33,7 @@ private:
     INVALID
   };
 
-  LineResult readLine();
+  LineResult readLine(bool initialLine = false);
   uint32_t parseIntFromLine();
   void previewMessage();
   void processManualCommand();

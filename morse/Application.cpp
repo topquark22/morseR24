@@ -89,6 +89,9 @@ void Application::service() {
   if (outputController.serviceFault()) {
     return;
   }
+  if (serviceLocalKey()) {
+    return;
+  }
   if (configuration.transmitMode()) {
     serviceTransmitter();
   } else {
@@ -199,15 +202,34 @@ void Application::setManualKeyState(bool value) {
   }
 }
 
-bool Application::manualKeyInterrupted() {
-  // Preserve the legacy exit on pending serial input until Phase 3.
-  return serialConsole.available();
+bool Application::serviceLocalKey() {
+  if (!localKeyActive_) {
+    if (!manualControl.keyPressed()) {
+      return false;
+    }
+    localKeyActive_ = true;
+    serialConsole.println(F("Manual mode"));
+    setManualKeyState(manualControl.beginKeyMode());
+    return true;
+  }
+
+  manualControl.sampleKey();
+  if (manualControl.buttonDepressed()) {
+    setManualKeyState(true);
+  } else if (manualControl.buttonReleased()) {
+    setManualKeyState(false);
+  }
+  // Preserve the legacy exit on pending serial input until mode-policy integration.
+  if (serialConsole.available()) {
+    serialConsole.println(F("Exiting manual mode"));
+    localKeyActive_ = false;
+  }
+  return localKeyActive_;
 }
 
 bool Application::playbackInterrupted() {
-  if (manualControl.keyPressed()) {
-    serialConsole.println(F("-- Entering test mode"));
-    manualControl.runKeyMode();
+  if (serviceLocalKey()) {
+    return true;
   }
 
   if (configuration.transmitMode()) {
@@ -230,10 +252,6 @@ bool Application::playbackInterrupted() {
 
 void Application::serviceTransmitter() {
 
-  if (manualControl.keyPressed()) {
-    manualControl.runKeyMode();
-  }
- 
   if (!serialConsole.available()) {
   
     if (!skipPlaybackOnce_ && messageStore.messageLength() > 0) {

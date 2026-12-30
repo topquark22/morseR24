@@ -30,7 +30,7 @@ bool SerialConsole::followerCommandPending() {
 // Blocking collection of one complete line. Keep at most 63 data bytes,
 // discard any suffix through its delimiter, and distinguish truncation
 // from invalid data.
-SerialConsole::LineResult SerialConsole::readLine() {
+SerialConsole::LineResult SerialConsole::readLine(bool initialLine) {
   lineLength_ = 0;
   LineResult result = LineResult::COMPLETE;
   while (true) {
@@ -40,6 +40,12 @@ SerialConsole::LineResult SerialConsole::readLine() {
     if ('\n' == c || '\r' == c) {
       skipLF_ = ('\r' == c);
       break;
+    }
+    if (initialLine) {
+      if ('^' != c && '>' != c && '*' != c) {
+        application.beginMessageEdit();
+      }
+      initialLine = false;
     }
     if (c == 0) {
       result = LineResult::INVALID;
@@ -160,7 +166,7 @@ void SerialConsole::processStarCommand() {
 }
 
 void SerialConsole::processInput() {
-  LineResult result = readLine();
+  LineResult result = readLine(true);
 
   if (result == LineResult::COMPLETE && lineLength_ == 0) {
     application.clearMessage();
@@ -190,7 +196,6 @@ void SerialConsole::processInput() {
 }
 
 void SerialConsole::editMessage(LineResult result) {
-  application.beginMessageEdit();
   messageStore.beginStaging(MessageStore::Stage::SERIAL_INPUT);
 
   Serial.print(F("-- Append to message (max "));
