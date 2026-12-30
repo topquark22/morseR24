@@ -132,6 +132,14 @@ step 4.4 adds remote manual OFF/refresh/timeout. Host regression evidence is
 recorded in the detailed plan; target compilation and physical verification
 remain outstanding.
 
+Step 4.2 (RadioProtocol) implements the v7 frame codec independently of
+RadioTransport: typed 32-byte frames, explicit little-endian serialization,
+bounded fragment arithmetic, zero padding, control validation and a portable
+table-free CRC-16/CCITT-FALSE. Host tests exercise the same CRC implementation
+intended for all target platforms; no AVR-specific library, lookup table or
+additional packet buffer is required. Step 4.3 will integrate the codec; the legacy radio
+protocol and all firmware behavior remain unchanged in 4.2.
+
 Optional FR-14 (nice to have): drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern and leave normal signal outputs unchanged.
 
 Verify all mandatory functional requirements, including FR-12 (auxiliary controller and existing USB workflow), and the non-functional requirements in V7.md. Work through the detailed verification plans in each design document, with particular emphasis on:

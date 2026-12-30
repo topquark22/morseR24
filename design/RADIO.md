@@ -1,6 +1,6 @@
 # morseR24 v7 — Radio Protocol
 
-Status: agreed detailed design; no implementation (timing parameters subject to hardware testing)
+Status: agreed detailed design; isolated codec implemented in step 4.2, transport integration pending (timing parameters subject to hardware testing)
 Parent design: [V7.md](V7.md), especially sections 3, 6, 7 and 9.
 Related design: [PLAYBACK.md](PLAYBACK.md)
 Development branch: `v7`

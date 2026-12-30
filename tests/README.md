@@ -41,6 +41,10 @@ timeout, compilation failure, sanitizer failure, or trace mismatch:
 | no-pwm | Nano, PWM explicitly disabled |
 | uno | Uno (six analog inputs), PWM unavailable |
 
+The portable radio-protocol suite runs once, without Arduino or RF24 mocks,
+before the three board configurations. It exercises the same table-free CRC
+implementation that the target firmware will use.
+
 All generated executables, objects and traces are stored under
 `tests/.build/` (ignored by Git).
 
@@ -60,6 +64,7 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 | editor, serial, reset-repro | Command framing, line/message limits, truncation, blank-line commit/clear, follower commands and reset during entry |
 | manual | Cooperative debounced key handling, manual control and interruption, held-key/command priority, settings in key mode, editor ownership and reset-only slave key mode |
 | playback | Simulated-clock playback, cancellation, repeat/resume, rollover, concurrent serial/radio commands, idle-playback startup under continuous input, follower continuity and diagnostic backpressure |
+| radio-protocol | Isolated v7 codec: eight golden frame types, 241 lengths, fragment indices, CRC, padding, control fields, buffer guards and generated frames |
 | radio-direct | Cached packets, byte order, receive rollback, role guards and message boundaries |
 | end-to-end | All 241 stored message lengths (0–240 bytes), transmission of exactly one empty terminator, reception and stable EEPROM on subsequent playback |
 | playback-trace | 3,753 deterministic playback traces |

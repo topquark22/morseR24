@@ -1,6 +1,6 @@
 # Phase 4 — Integration and verification: detailed implementation proposals
 
-Status: step 4.1 implemented; subsequent steps remain proposals for review.
+Status: steps 4.1 and 4.2 implemented; subsequent steps remain proposals for review.
 
 Baseline: `PHASE3`, commit `9e50e06` on `v7`. Preserve the tag and `main`.
 The detailed requirements and architecture remain in [V7.md](V7.md),
@@ -263,10 +263,10 @@ interpretation. Reuse the same constants and validation on both devices.
   against the receiver's *current* other setting. The codec validates the
   representation, not the application's mode or persistence policy.
 - Implement CRC-16/CCITT-FALSE over the original L text bytes, polynomial
-  0x1021, initial 0xFFFF, no reflection or final XOR. Use a small bitwise
-  implementation initially (no RAM lookup table). Permit incremental
-  computation as each newly accepted fragment arrives, or a bounded final
-  scan; select the simpler approach based on code size and measured cost.
+  0x1021, initial 0xFFFF, no reflection or final XOR. Use a portable bitwise
+  implementation (no RAM lookup table or AVR dependency) so the host and
+  future non-AVR targets run the same code. Expose incremental calculation
+  for each newly accepted fragment and a whole-message convenience function.
   Test vectors: empty 0xFFFF; ASCII 123456789 = 0x29B1; E = 0xF991.
   CRC includes original spaces/modifiers, not the frame header, padding or
   RAM/EEPROM terminator. It detects incomplete/corrupt assembly, not an
@@ -298,6 +298,22 @@ can occur through the standalone codec.
 The isolated tests and the existing legacy suite must pass. Until 4.3,
 the sketch still uses the Phase 3 wire protocol. No dual-protocol decoder
 or partially upgraded master/slave pair is released.
+
+**Step 4.2 status: implemented.** The stateless RadioProtocol namespace
+operates directly on a caller-owned 32-byte frame. It classifies the header,
+validates typed bodies and contextual fragment lengths, and computes the CRC
+with portable, table-free C++. Metadata comparison and incremental CRC are
+available for the receiver transaction in 4.3; sequence/timeout handling,
+the leading erased-bank sentinel check and timing-pair validation remain
+outside the codec. Failed encoders and decoders leave their outputs unchanged.
+The independent suite passed eight golden frame types, all 241 message
+lengths (1,116 valid fragments), all 256 on-wire fragment indices for each
+length, CRC vectors and split updates, malformed fields and 20,000 generated
+frames. All existing assertions and 15 unchanged reference trace digests
+passed in the PWM Nano, no-PWM Nano and Uno host configurations. Target flash,
+SRAM and timing measurements remain outstanding. The sketch still transmits
+and receives the legacy protocol; LP-10 closes only after 4.3 integration
+and verification.
 
 ## 5. Step 4.3 — RadioTransport and cooperative receive
 

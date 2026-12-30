@@ -13,12 +13,20 @@ ulimit -c 0
 
 common=(-std=c++11 -O1 -Wno-cpp -DSERIAL=0x0 -DARDUINO_ARCH_AVR
   -DNUM_DIGITAL_PINS=20 -I"$root/tests/mock" -I"$gpio/src" -I"$root/morse")
+codec_common=(-std=c++11 -O1 -I"$root/morse")
 if [[ "${SANITIZE:-1}" != 0 ]]; then
   common+=(-fsanitize=undefined -fno-sanitize-recover=undefined)
+  codec_common+=(-fsanitize=undefined -fno-sanitize-recover=undefined)
 fi
 
 build="$root/tests/.build"
 mkdir -p "$build"
+
+# The wire codec is portable C++; build it without Arduino or RF24 mocks.
+echo "=== radio protocol ==="
+"$cxx" "${codec_common[@]}" "$root/tests/radio-protocol.cpp" \
+  "$root/morse/RadioProtocol.cpp" -o "$build/radio-protocol"
+timeout 30 "$build/radio-protocol"
 
 for config in pwm no-pwm uno; do
   echo "=== $config ==="
