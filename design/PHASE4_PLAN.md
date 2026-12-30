@@ -625,6 +625,11 @@ and bounded only by uint32_t representation and 12T overflow. This avoids
 rejecting a valid setting because the receiving device has a different
 value for the other timing setting. No radio protocol or EEPROM layout change.
 
+**Phase 4 audit item 2:** recheck the receive inactivity timer after reading
+a DATA packet, before accepting it or extending the assembly deadline. The
+regression covers DATA processed just before and at expiry, including
+milliseconds rollover, and rejects subsequent orphaned DATA/END frames.
+
 ### 8.2 Tests and resource audit
 
 - Run the checked-in host regression harness after every step, retaining

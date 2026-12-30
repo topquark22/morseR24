@@ -173,6 +173,9 @@ RadioTransport::ReceiveEvent RadioTransport::receiveData() {
   if (!receiveTimer_.is_active()) {
     return {Result::NONE};
   }
+  if (!receiveTimer_.read()) {
+    return failReceive(Result::MESSAGE_TIMEOUT);
+  }
   RP::DataFragment fragment;
   if (!RP::decodeData(commBuffer_, expected_.length, fragment) ||
       fragment.index > nextIndex_) {

@@ -108,6 +108,25 @@ int main() {
   auto reads=radio.reads;
   assert(radioTransport.serviceReceive().result==Result::MESSAGE_TIMEOUT&&radio.reads==reads);
   assert(radioTransport.serviceReceive().result==Result::NONE&&radio.rx.empty());unchanged();
+  // The RF24 availability/read sequence can cross the inactivity deadline.
+  for(uint32_t startMs:{100U,UINT32_MAX-500}) {
+    for(uint32_t elapsed:{998U,999U}) {
+      mockMillis=startMs;start();mockMillis+=elapsed;
+      radioAvailableHook=[] {++mockMillis;radioAvailableHook=nullptr;};
+      const auto event=deliver(frames[1]);
+      if(elapsed==999) {
+        assert(event.result==Result::MESSAGE_TIMEOUT);
+        assert(deliver(frames[2]).result==Result::NONE);
+        assert(deliver(frames.back()).result==Result::NONE);
+      } else {
+        assert(event.result==Result::NONE&&messageStore.stagedLength()==29);
+        ++mockMillis;
+        assert(deliver(frames[2]).result==Result::NONE);
+        radioTransport.cancelReceive();
+      }
+      unchanged();
+    }
+  }
   // Cancellation and a later orphaned fragment must not commit.
   start();accept();radioTransport.cancelReceive();
   assert(deliver(frames[2]).result==Result::NONE);

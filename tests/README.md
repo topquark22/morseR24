@@ -66,7 +66,7 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 | remote-manual | GPIOUtils manual refresh and remote watchdog, missed SET/OFF, timeout boundaries and rollover, editor/resume, RF faults and local key priority |
 | playback | Simulated-clock playback, cancellation, repeat/resume, rollover, concurrent serial/radio commands, idle-playback startup under continuous input, follower continuity and diagnostic backpressure |
 | radio-protocol | Isolated v7 codec: eight golden frame types, 241 lengths, fragment indices, CRC, padding, control fields, buffer guards and generated frames |
-| radio-direct | Typed controls, one-frame service, all message lengths, malformed/duplicate fragments, inactivity rollover, cancellation and role guards |
+| radio-direct | Typed controls, one-frame service, all message lengths, malformed/duplicate fragments, inactivity rollover and deadline crossing during RF24 service, cancellation and role guards |
 | end-to-end | All 241 stored message lengths (0–240 bytes), indexed fragments and matching BEGIN/END, atomic reception and stable EEPROM on subsequent playback; independent settings with mismatched master/slave timings |
 | playback-trace | 3,753 deterministic playback traces |
 | radio-trace | 35,361 deterministic radio transmission traces, including fragment failures and control packets |
