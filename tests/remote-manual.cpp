@@ -193,6 +193,48 @@ static void masterRefresh() {
   command("^0");advance(60000);manualSignal(false);packets({});++cases;
 }
 
+static void manualDiagnostics() {
+  for (int txSpace : {0, 47, 48, 64}) {
+    fixture(Role::SLAVE, 0, true);
+    const auto prior = EEPROM.data;
+    Serial.txSpace = txSpace;
+    const std::string on = txSpace >= 48 ? "\n-- Turning output on\n" : "";
+    const std::string off = txSpace >= 48 ? "\n-- Turning output off\n" : "";
+    receive(Type::MANUAL_REFRESH, 1);
+    assert(playbackEngine.enabled() && Serial.output.empty());
+    receive(Type::MANUAL_REFRESH, 0);
+    manualSignal(false);
+    assert(Serial.output.empty());
+    receive(Type::MANUAL_SET, 1);
+    manualSignal(true);
+    assert(Serial.output == on);
+    advance(100);
+    receive(Type::MANUAL_REFRESH, 1);
+    manualSignal(true);
+    assert(Serial.output == on);
+    receive(Type::MANUAL_SET, 1);
+    manualSignal(true);
+    assert(Serial.output == on + on);
+    // Recover a missed OFF silently; a late ON refresh stays silent and OFF.
+    receive(Type::MANUAL_REFRESH, 0);
+    manualSignal(false);
+    receive(Type::MANUAL_REFRESH, 1);
+    manualSignal(false);
+    assert(Serial.output == on + on);
+    receive(Type::MANUAL_SET, 0);
+    manualSignal(false);
+    assert(Serial.output == on + on + off);
+    receive(Type::MANUAL_REFRESH, 0);
+    manualSignal(false);
+    assert(Serial.output == on + on + off);
+    receive(Type::MANUAL_SET, 0);
+    manualSignal(false);
+    assert(Serial.output == on + on + off + off);
+    assert(EEPROM.data == prior && EEPROM.updates.empty() && radio.tx.empty() && delays.empty());
+    ++cases;
+  }
+}
+
 static void slaveTimeout() {
   for(uint32_t start:{0U,UINT32_MAX-50,UINT32_MAX-60000}) {
     fixture(Role::SLAVE,start);
@@ -207,12 +249,12 @@ static void slaveTimeout() {
     // At expiry, a queued ON refresh cannot renew the assertion.
     ++mockMillis;receive(Type::MANUAL_REFRESH,1);
     manualSignal(false);assert(pinWrites[C::PIN_RED]==HIGH);
-    assert(Serial.output=="Remote manual-control timeout\n");
+    assert(Serial.output=="\n-- Turning output on\nRemote manual-control timeout\n");
     advance(1);receive(Type::MANUAL_REFRESH,1);manualSignal(false);
     advance(998);assert(pinWrites[C::PIN_RED]==HIGH);
     advance(1);assert(pinWrites[C::PIN_RED]==LOW);
     advance(60000);manualSignal(false);
-    assert(Serial.output=="Remote manual-control timeout\n"&&EEPROM.data==prior&&EEPROM.updates.empty());
+    assert(Serial.output=="\n-- Turning output on\nRemote manual-control timeout\n"&&EEPROM.data==prior&&EEPROM.updates.empty());
     receive(Type::MANUAL_SET,1);manualSignal(true); // explicit recovery without OFF
     advance(59999);manualSignal(true);
     receive(Type::MANUAL_SET,1); // identical explicit SET is a fresh command
@@ -234,7 +276,7 @@ static void slaveTimeout() {
   receive(Type::MANUAL_SET,1);manualSignal(true);
   receive(Type::MANUAL_REFRESH,0);manualSignal(false);
   receive(Type::MANUAL_REFRESH,1);manualSignal(false);
-  advance(60001);assert(Serial.output.empty());++cases;
+  advance(60001);assert(Serial.output=="\n-- Turning output on\n");++cases;
 
   // Ignore unrelated or malformed frames, but continue applying valid settings.
   fixture(Role::SLAVE);
@@ -253,7 +295,7 @@ static void slaveTimeout() {
   receive(Type::MANUAL_SET,1);advance(59999);
   radioAvailableHook=[] {++mockMillis;radioAvailableHook=nullptr;};
   receive(Type::MANUAL_REFRESH,1);manualSignal(false);
-  assert(Serial.output=="Remote manual-control timeout\n");++cases;
+  assert(Serial.output=="\n-- Turning output on\nRemote manual-control timeout\n");++cases;
 
   // Deadline reached during a synchronous setting save.
   fixture(Role::SLAVE);
@@ -265,7 +307,7 @@ static void slaveTimeout() {
 
   // Blocked serial diagnostics must not delay deassertion.
   fixture(Role::SLAVE);
-  receive(Type::MANUAL_SET,1);Serial.txSpace=0;
+  Serial.txSpace=0;receive(Type::MANUAL_SET,1);
   advance(60000);manualSignal(false);assert(pinWrites[C::PIN_RED]==HIGH&&Serial.output.empty());
   Serial.txSpace=64;advance(1000);assert(pinWrites[C::PIN_RED]==LOW&&Serial.output.empty());++cases;
 }
@@ -316,6 +358,6 @@ static void slavePriority() {
 }
 
 int main() {
-  masterRefresh();slaveTimeout();slavePriority();
+  masterRefresh();manualDiagnostics();slaveTimeout();slavePriority();
   std::cout<<cases<<" remote manual refresh, watchdog, loss, rollover, fault and mode-priority cases passed\n";
 }

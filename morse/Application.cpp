@@ -395,6 +395,7 @@ void Application::serviceReceiver() {
       switch (event.type) {
         case Type::MANUAL_SET:
           setRemoteManual(event.value);
+          radioDiagnostic(event.value ? F("\n-- Turning output on") : F("\n-- Turning output off"));
           break;
         case Type::MANUAL_REFRESH:
           if (event.value) {
