@@ -98,7 +98,7 @@ int main() {
       assert(master ? radio.tx.size()==2 : radio.tx.empty());
       for (const auto& p : radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE);
       loop(); off();  // first loop clears messageChanged
-      gpioEvents.clear(); loop(); off();
+      gpioEvents.clear(); loop(); assert(outputController.logicalSignal());
       bool played=false;
       for (auto e : gpioEvents) if (e==std::make_tuple('D',int(Configuration::PIN_OUT_),LOW)) played=true;
       assert(played);

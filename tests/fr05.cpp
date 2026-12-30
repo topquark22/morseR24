@@ -14,6 +14,7 @@
 #include "RadioTransport.h"
 #define radio (*mockRadio)
 #include "test_helpers.h"
+#include "playback_clock.h"
 #include "EEPROM.h"
 SerialMock Serial;
 EEPROMMock EEPROM;
@@ -51,7 +52,7 @@ static void command(std::string s, bool accepted, uint32_t dot=100, uint32_t pau
   auto old=EEPROM.data;
   for(unsigned char ch:s) Serial.rx.push_back(ch);
   Serial.rx.push_back('\r'); Serial.rx.push_back('\n');
-  application.service();
+  do { application.service(); } while (serialConsole.available());
   bool speed=s[1]=='s';
   assert(!serialConsole.available() && Serial.rx.empty());
   assert(!playbackEngine.enabled());
@@ -156,17 +157,29 @@ int main() {
     assert(EEPROM.updates.empty());
   }
   auto play=[](std::string data) {
+    playbackEngine.setEnabled(false);
     messageStore.beginStaging(MessageStore::Stage::RADIO);
     assert(messageStore.appendStaged(reinterpret_cast<const byte*>(data.data()),data.size()));
     assert(messageStore.commitStaged());
-    playbackEngine.setEnabled(true); outputController.setOutput(false); delays.clear(); playbackEngine.playMessage();
+    playbackEngine.setEnabled(true); outputController.setOutput(false); delays.clear(); phases.clear(); collectPlaybackCycle(); assert(delays.empty());
   };
   resetTiming(maxDot,UINT32_MAX);
   play("ET%A1 ");
-  assert(delays==(std::vector<uint32_t>{maxDot,3*maxDot,3*maxDot,3*maxDot,maxDot,4*maxDot,maxDot,7*maxDot,12*maxDot,UINT32_MAX}));
+  auto timeline=[] {
+    std::vector<std::pair<bool,uint64_t>> result;
+    for (auto phase:phases) {
+      const bool on=std::get<0>(phase);
+      const auto ms=std::get<2>(phase);
+      if (!result.empty()&&result.back().first==on) result.back().second+=ms;
+      else result.emplace_back(on,ms);
+    }
+    return result;
+  };
+  const uint64_t t=maxDot;
+  assert((timeline()==std::vector<std::pair<bool,uint64_t>>{{true,t},{false,3*t},{true,3*t},{false,3*t},{true,t},{false,4*t},{true,t},{false,19*t+UINT32_MAX}}));
   resetTiming(8640000,86400000);
   play("E");
-  assert(delays==(std::vector<uint32_t>{8640000,25920000,86400000}));
+  assert((timeline()==std::vector<std::pair<bool,uint64_t>>{{true,8640000},{false,25920000ULL+86400000}}));
   // Default initialization is independent of stale/zero globals.
   for(uint8_t bank=0;bank<4;bank++) {
     selectConfiguration(true,true,bank);
@@ -177,5 +190,5 @@ int main() {
     for(int addr:EEPROM.updates) assert(addr>=configuration.msgBankAddr()&&addr<configuration.msgBankAddr()+Configuration::MSG_BANK_SIZE);
     EEPROM.clearLog(); assert(messageStore.begin(initialized)==nullptr && !initialized); assert(EEPROM.updates.empty());
   }
-  std::cout<<"Serial, RF, legacy EEPROM, fault startup, and 32-bit delay checks passed\n";
+  std::cout<<"Serial, RF, legacy EEPROM, fault startup, and 32-bit phase timing checks passed\n";
 }

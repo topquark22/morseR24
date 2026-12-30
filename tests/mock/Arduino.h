@@ -35,6 +35,7 @@ extern void (*serialAvailableHook)();
 struct SerialMock {
   std::deque<byte> rx;
   std::string output;
+  int txSpace = 64;
   void begin(int) {}
   void print(uint8_t v) { print(unsigned(v)); }
   template<class T> void print(T v) { std::ostringstream s; s<<v; output+=s.str(); }
@@ -42,6 +43,7 @@ struct SerialMock {
   template<class T> void println(T v) { print(v); output+="\n"; }
   template<class T> void println(T v,int base) { print(v,base); output+="\n"; }
   void println() { output+="\n"; }
+  int availableForWrite() { return txSpace; }
   int available() { if (serialAvailableHook) serialAvailableHook(); return rx.size(); }
   int peek() { return rx.empty() ? -1 : rx.front(); }
   int read() { int b=rx.front(); rx.pop_front(); return b; }

@@ -1,6 +1,6 @@
 # Host regression tests
 
-The Phase 1 and Phase 2 regression tests run the actual sketch and component
+The regression tests run the actual sketch and component
 implementations on a host computer, using simulated Arduino, EEPROM and RF24
 interfaces. They do not require an Arduino board, radio, or Arduino IDE.
 
@@ -44,20 +44,22 @@ timeout, compilation failure, sanitizer failure, or trace mismatch:
 All generated executables, objects and traces are stored under
 `tests/.build/` (ignored by Git).
 
+Playback tests advance a simulated millisecond clock and observe the actual output levels, rather than treating calls to `delay()` as a waveform. The trace keeps invalid-character LED timing separate from the primary signal. Ordinary playback must not call `delay()`; synchronous startup, message-transfer and EEPROM operations retain their existing exception.
+
 ## Coverage
 
 | Test | Coverage |
 | --- | --- |
 | startup | All 256 startup configurations, all message banks, and fixed-at-reset jumper configuration |
 | store | EEPROM layout, bounded reads, initialization, settings and staging/rollback |
-| fr05 | Timing validation, overflow and 32-bit delay bounds |
+| fr05 | Timing validation, overflow and 32-bit phase bounds |
 | fr07, output | GPIO polarity, PWM/ADC, secondary output, and fault/status behaviour |
 | fr10 | Startup faults, diagnostics, rollover, EEPROM preservation and radio error handling |
 | fr13, encoder | Morse and alternate encoding modes, byte classification, spacing and bounded encoding |
 | item1 | Phase 1 audit regression: editor, clear, persistence, radio and local manual output |
 | editor, serial, reset-repro | Command framing, line/message limits, truncation, blank-line commit/clear, follower commands and reset during entry |
-| manual | Blocking key handling, manual control and interruption |
-| playback | Playback enable/disable, repeat, resume and interruption |
+| manual | Cooperative debounced key handling, manual control and interruption |
+| playback | Simulated-clock playback, cancellation, repeat/resume, rollover, concurrent serial/radio commands, follower continuity and diagnostic backpressure |
 | radio-direct | Cached packets, byte order, receive rollback, role guards and message boundaries |
 | end-to-end | All 241 stored message lengths (0–240 bytes), transmission of exactly one empty terminator, reception and stable EEPROM on subsequent playback |
 | playback-trace | 3,753 deterministic playback traces |

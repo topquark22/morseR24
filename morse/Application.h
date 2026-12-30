@@ -24,8 +24,6 @@ public:
   void finishMessageEdit();
   void setManualOutput(bool value);
 
-  // Transitional calls from blocking playback.
-  bool playbackInterrupted();
   bool localKeyActive() const { return localKeyActive_; }
 
 private:
@@ -37,6 +35,7 @@ private:
   void publishMessage();
 
   bool localKeyActive_ = false;
+  bool syncAfterPause_ = false;
 
   // Preserve the legacy one-idle-iteration gate after an editor commit.
   bool skipPlaybackOnce_ = false;

@@ -7,6 +7,7 @@
 #include "SerialConsole.h"
 #include "RadioTransport.h"
 #include "EEPROM.h"
+#include "playback_clock.h"
 #include <cassert>
 #include <iostream>
 #include <iomanip>
@@ -56,6 +57,15 @@ static Packet text(std::string s) {
   std::memcpy(p.data()+1,s.data(),s.size());return p;
 }
 static void incoming(Packet p) {radio.rx.push_back(p);loop();record("radio");}
+static void cycle() {
+  for(unsigned i=0;i<20000;i++) {
+    loop();
+    if(playbackEngine.state()==PlaybackEngine::State::MESSAGE_PAUSE) return;
+    if(!playbackEngine.enabled()) return;
+    advancePlaybackInterval();
+  }
+  assert(false);
+}
 static unsigned checks;
 static void followerSerial() {
   if(++checks==4){queue(">1\r\n>0\n");serialAvailableHook=nullptr;}
@@ -72,30 +82,30 @@ int main(int argc,char**argv) {
   field(240,100);field(244,3000);field(248,1);
   setup();record("setup");
   if(role!="slave") {
-    loop();record("initial playback");
+    cycle();record("initial playback");
     command("ABCDE\r\n>0\r\n\r\n");
     command(">0\r\n");
     loop();record("first idle after editor");
-    loop();record("next idle after editor");
-    checks=0;serialAvailableHook=followerSerial;loop();record("mid-playback follower");
+    cycle();record("next idle after editor");
+    mockMillis+=messageStore.pauseDuration();loop();checks=0;serialAvailableHook=followerSerial;cycle();record("mid-playback follower");
     for(std::string s:{"^1\n",">1\n","*s200\n","*p6000\n","*s99999999999\n","^0\r\n","^\r\n","\n","A\n\n",">2\n","\n"}) command(s);
     queue(std::string("X\0Y",3)+"\n\n");loop();record("clear after error");
     command("ABC\n\n");
-    loop();record("gate");loop();record("playback");
+    loop();record("gate");cycle();record("playback");
     // A held key takes over without waiting through the repetition pause.
     pinInputs[Configuration::PIN_BUTTON_]=LOW;
-    playbackEngine.playMessage();record("key takeover");
+    loop();record("key takeover");
     pinInputs[Configuration::PIN_BUTTON_]=HIGH;queue("^0\n");loop();record("manual off");
   } else {
-    loop();record("initial playback");
-    checks=0;radioAvailableHook=followerRadio;loop();record("mid-playback follower");
+    cycle();record("initial playback");
+    mockMillis+=messageStore.pauseDuration();loop();checks=0;radioAvailableHook=followerRadio;cycle();record("mid-playback follower");
     for(auto p:{control(RT::TOKEN_MANUAL,1),control(RT::TOKEN_FOLLOWER,1),control(RT::TOKEN_SPEED,200),control(RT::TOKEN_PAUSE,6000),control(RT::TOKEN_MANUAL,2),control(99,0),control(RT::TOKEN_MANUAL,0)}) incoming(p);
     radio.rx={text("HELLO"),text("")};loop();record("valid message");
     radio.rx={text("PARTIAL")};loop();record("timeout");
     radio.rx={text("INVALID"),control(RT::TOKEN_MANUAL,1)};loop();record("wrong fragment");
     radio.rx={text("")};loop();record("clear");
     radio.rx={text("XYZ"),text("")};loop();record("new message");
-    radio.rx={control(RT::TOKEN_FOLLOWER,0),control(RT::TOKEN_MANUAL,1)};loop();record("follower then interrupt");
-    loop();record("dispatch cached manual");
+    radio.rx={control(RT::TOKEN_FOLLOWER,0),control(RT::TOKEN_MANUAL,1)};loop();record("follower while playing");
+    loop();record("manual takeover");
   }
 }

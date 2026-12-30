@@ -105,7 +105,8 @@ static void commands(bool master) {
      "^00", "^1X", ">2", "*s", "*S100", "*p1.5", "*s4294967296", "*s1 ",std::string("^\0",2),std::string(">1\0",3),
      "^1"+std::string(62,'X')+"^1", "*s"+std::string(62,'0')+"1"}) {
     fixture(master);enqueue(invalid+eol+"^1"+eol);
-    application.service();unchanged();assert(!Serial.output.empty());
+    for(unsigned i=0;i<4&&Serial.output.empty();i++)application.service();
+    unchanged();assert(!Serial.output.empty());
     application.service();consumed();assert(outputController.logicalSignal()&&!playbackEngine.enabled());
     assert(EEPROM.updates.empty()&&radio.tx.size()==(master?1:0));
     ++cases;
@@ -128,7 +129,9 @@ static void delayedEnd() {
 }
 static void splitCRLF(bool master) {
   fixture(master);enqueue("^1");heldChecks=0;serialAvailableHook=delayedEnd;
-  application.service();assert(heldChecks==20&&outputController.logicalSignal()&&!playbackEngine.enabled());
+  application.service();unchanged();assert(heldChecks<20);
+  for(unsigned i=0;i<25&&!Serial.output.size();i++)application.service();
+  assert(heldChecks==20&&outputController.logicalSignal()&&!playbackEngine.enabled());
   assert(Serial.rx.empty()); // CR alone completed the command without waiting for LF.
   auto tx=radio.tx;enqueue("\n");application.service();
   assert(Serial.rx.empty()&&outputController.logicalSignal()&&radio.tx==tx&&EEPROM.updates.empty());

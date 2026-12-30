@@ -3,9 +3,7 @@
 #include <Arduino.h>
 #include "Configuration.h"
 
-#ifdef _MORSER24_USE_PWM
 #include <GPIOUtils.h>
-#endif
 
 class OutputController {
 public:
@@ -26,6 +24,9 @@ public:
 
   void blinkRadioStartup(bool transmitMode);
   void blinkRedLED(unsigned long ms);
+  void startInvalidBlink(uint32_t ms);
+  void cancelInvalidBlink();
+  void serviceStatus();
   void setErrorIndicator(bool status);
 
   // Retain the existing latched fault and its solid/blinking indication.
@@ -39,6 +40,7 @@ private:
   bool logicalSignal_ = false;
   bool followerEnabled_ = Configuration::DEFAULT_FOLLOWER;
   bool errorIndicator_ = false;
+  OneShotEvent invalidBlinkTimer_{0, false};
 
   bool faultActive_ = false;
   bool faultBlink_ = false;

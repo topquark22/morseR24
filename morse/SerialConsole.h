@@ -9,14 +9,15 @@ public:
   void begin();
   // Ignore the optional LF after a CR, without waiting for another byte.
   bool available();
-  // Classify the next byte after available() has reported input.
-  bool followerCommandPending();
 
   void showSettings();
   void showInstructions();
 
-  // Process one complete command or run the exclusive blocking editor.
-  void processInput();
+  // Service a bounded portion of a command, or run the exclusive editor.
+  // True when a complete command or edit has been processed.
+  bool processInput();
+  void playbackCharacter(char c, bool invalid);
+  void playbackNewline();
 
   // Keep the existing synchronous diagnostics behind the console interface.
   template<typename T> void print(T value) { Serial.print(value); }
@@ -34,6 +35,7 @@ private:
   };
 
   LineResult readLine(bool initialLine = false);
+  void appendLineByte(byte c, LineResult& result);
   uint32_t parseIntFromLine();
   void previewMessage();
   void processManualCommand();
@@ -44,6 +46,8 @@ private:
   byte line_[LINE_SIZE] = {0};
   uint8_t lineLength_ = 0;
   bool skipLF_ = false;
+  bool collectingCommand_ = false;
+  LineResult commandResult_ = LineResult::COMPLETE;
 };
 
 extern SerialConsole serialConsole;

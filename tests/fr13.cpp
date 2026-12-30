@@ -11,6 +11,7 @@
 #include "SerialConsole.h"
 #include "RadioTransport.h"
 #include "test_helpers.h"
+#include "playback_clock.h"
 #include "EEPROM.h"
 
 SerialMock Serial;
@@ -25,6 +26,7 @@ static unsigned cases = 0;
 
 static void collect(const std::string& s) {
   assert(s.size() <= MessageStore::MESSAGE_SIZE);
+  playbackEngine.setEnabled(false);
   messageStore.beginStaging(MessageStore::Stage::RADIO);
   assert(messageStore.appendStaged(reinterpret_cast<const byte*>(s.data()),s.size()));
   assert(messageStore.commitStaged());
@@ -32,7 +34,9 @@ static void collect(const std::string& s) {
   delays.clear();
   gpioEvents.clear();
   Serial.output.clear();
-  playbackEngine.playMessage();
+  playbackEngine.setEnabled(true);
+  collectPlaybackCycle();
+  assert(delays.empty());
 }
 
 static void check(const std::string& s, std::initializer_list<int> expected, unsigned blinks = 0) {
@@ -138,6 +142,16 @@ int main() {
   EEPROM.data[0]=0; field(0xf0,UINT32_MAX/12); field(0xf4,UINT32_MAX); field(0xf8,0);
   bool initialized; assert(messageStore.begin(initialized)==nullptr && !initialized);
   collect(" E  % ");
-  assert(delays == (std::vector<uint32_t>{7*messageStore.dotDuration(),messageStore.dotDuration(),3*messageStore.dotDuration(),4*messageStore.dotDuration(),7*messageStore.dotDuration(),12*messageStore.dotDuration(),messageStore.pauseDuration()}));
+  Timeline actual;
+  for (auto phase : phases) {
+    bool on, red;
+    uint32_t ms;
+    std::tie(on, red, ms) = phase;
+    assert(!red);
+    if (!actual.empty() && actual.back().first == on) actual.back().second += ms;
+    else actual.emplace_back(on, ms);
+  }
+  const uint64_t dot = messageStore.dotDuration();
+  assert((actual == Timeline{{false,7*dot},{true,dot},{false,26*dot+UINT32_MAX}}));
   std::cout << cases << " waveform/diagnostic cases and maximum timing passed\n";
 }

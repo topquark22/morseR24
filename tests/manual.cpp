@@ -120,6 +120,8 @@ static void checkCommands(Role role) {
   } else assert(radio.tx.empty());
   radio.tx.clear(); command("^");
   assert(playbackEngine.enabled()&&!outputController.logicalSignal());
+  assert(radio.tx.empty()&&playbackEngine.state()==PlaybackEngine::State::MESSAGE_PAUSE);
+  mockMillis+=messageStore.pauseDuration();application.service();
   if(role==Role::MASTER) {
     assert(radio.tx.size()==2);
     for(auto p:radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE);
@@ -167,8 +169,10 @@ static void editorWhileKeying() {
 }
 static void keyTakeover() {
   fixture(Role::MASTER,true);
+  application.service();
+  assert(playbackEngine.state()==PlaybackEngine::State::MARK);
   pinInputs[C::PIN_BUTTON_]=LOW;
-  playbackEngine.playMessage();
+  application.service();
   // Local keying interrupts playback without waiting for the repetition pause.
   checkLevel(LOW);
   assert(application.localKeyActive());

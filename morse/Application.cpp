@@ -24,6 +24,7 @@ void Application::begin() {
   manualControl.begin();
 
   outputController.begin();
+  playbackEngine.begin();
 
   const __FlashStringHelper* configError = configuration.begin();
   if (configError != nullptr) {
@@ -89,6 +90,7 @@ void Application::service() {
   if (outputController.serviceFault()) {
     return;
   }
+  outputController.serviceStatus();
   if (serviceLocalKey()) {
     return;
   }
@@ -103,6 +105,7 @@ void Application::enterFault(const __FlashStringHelper* cause, bool blink) {
   if (outputController.faultActive()) {
     return;
   }
+  syncAfterPause_ = false;
   playbackEngine.setEnabled(false);
   outputController.latchFault(blink);
   serialConsole.print(F("FAULT: "));
@@ -113,27 +116,43 @@ void Application::enterFault(const __FlashStringHelper* cause, bool blink) {
    Sets the duration of 1 dot in ms
 */
 bool Application::setSpeed(uint32_t t_dot_ms, Source source) {
-  if (!messageStore.setSpeed(t_dot_ms)) {
+  if (!MessageStore::isValidTimingChange(t_dot_ms, messageStore.pauseDuration())) {
     serialConsole.println(F("Invalid speed"));
     return false;
   }
+  const bool restart = playbackEngine.enabled() && !localKeyActive_;
+  if (restart) {
+    playbackEngine.cancelCycle();
+  }
+  messageStore.setSpeed(t_dot_ms);
   serialConsole.print(F("-- speed set to "));
   serialConsole.println(messageStore.dotDuration());
   if (source == Source::SERIAL_INPUT) {
     radioTransport.transmitInteger(RadioTransport::TOKEN_SPEED, messageStore.dotDuration());
   }
+  if (restart) {
+    playbackEngine.restartAfterPause();
+  }
   return true;
 }
 
 bool Application::setPause(uint32_t t_pause_ms, Source source) {
-  if (!messageStore.setPause(t_pause_ms)) {
+  if (!MessageStore::isValidTimingChange(messageStore.dotDuration(), t_pause_ms)) {
     serialConsole.println(F("Invalid pause"));
     return false;
   }
+  const bool restart = playbackEngine.enabled() && !localKeyActive_;
+  if (restart) {
+    playbackEngine.cancelCycle();
+  }
+  messageStore.setPause(t_pause_ms);
   serialConsole.print(F("-- pause set to "));
   serialConsole.println(messageStore.pauseDuration());
   if (source == Source::SERIAL_INPUT) {
     radioTransport.transmitInteger(RadioTransport::TOKEN_PAUSE, messageStore.pauseDuration());
+  }
+  if (restart) {
+    playbackEngine.restartAfterPause();
   }
   return true;
 }
@@ -160,17 +179,24 @@ bool Application::setFollow(uint32_t follow, Source source) {
 }
 
 void Application::publishMessage() {
+  syncAfterPause_ = false;
   playbackEngine.setEnabled(true);
   radioTransport.transmitMessage();
 }
 
 void Application::resumeMessage() {
+  playbackEngine.setEnabled(false);
+  outputController.setOutput(false);
   serialConsole.println(F("-- Resuming message output"));
-  playbackEngine.prepareResume();
-  publishMessage();
+  playbackEngine.restartAfterPause();
+  syncAfterPause_ = messageStore.messageLength() > 0;
+  if (!syncAfterPause_) {
+    radioTransport.transmitMessage();
+  }
 }
 
 void Application::clearMessage() {
+  playbackEngine.setEnabled(false);
   outputController.setOutput(false);
   serialConsole.println(F("-- Message cleared"));
   messageStore.clearMessage();
@@ -178,9 +204,10 @@ void Application::clearMessage() {
 }
 
 void Application::beginMessageEdit() {
+  syncAfterPause_ = false;
+  playbackEngine.setEnabled(false);
   outputController.setOutput(false);
   serialConsole.println(F("-- Data received on serial monitor\n"));
-  playbackEngine.setEnabled(false);
 }
 
 void Application::finishMessageEdit() {
@@ -189,6 +216,7 @@ void Application::finishMessageEdit() {
 }
 
 void Application::setManualOutput(bool value) {
+  syncAfterPause_ = false;
   playbackEngine.setEnabled(false);
   serialConsole.print(F("-- Turning output "));
   serialConsole.println(value ? "on" : "off");
@@ -207,6 +235,8 @@ bool Application::serviceLocalKey() {
     if (!manualControl.keyPressed()) {
       return false;
     }
+    playbackEngine.cancelCycle();
+    syncAfterPause_ = false;
     localKeyActive_ = true;
     serialConsole.println(F("Manual mode"));
     setManualKeyState(manualControl.beginKeyMode());
@@ -227,40 +257,22 @@ bool Application::serviceLocalKey() {
   return localKeyActive_;
 }
 
-bool Application::playbackInterrupted() {
-  if (serviceLocalKey()) {
-    return true;
-  }
-
-  if (configuration.transmitMode()) {
-    while (serialConsole.available()) {
-      if (!serialConsole.followerCommandPending()) {
-        return true;
-      }
-      serialConsole.processInput();
-    }
-  } else if (configuration.radioEnabled()) {
-    while (radioTransport.available()) {
-      if (radioTransport.peekPacketType() != RadioTransport::TOKEN_FOLLOWER) {
-        return true;
-      }
-      dispatchRadioPacket();
-    }
-  }
-  return false;
-}
-
 void Application::serviceTransmitter() {
-
-  if (!serialConsole.available()) {
-  
-    if (!skipPlaybackOnce_ && messageStore.messageLength() > 0) {
-      playbackEngine.playMessage();
+  const bool processed = serialConsole.available() && serialConsole.processInput();
+  if (skipPlaybackOnce_) {
+    if (!processed) {
+      skipPlaybackOnce_ = false;
     }
-    skipPlaybackOnce_ = false;
-
-  } else {
-    serialConsole.processInput();
+    return;
+  }
+  // A complete command is not an idle iteration, but must not prevent an
+  // already armed playback phase from expiring.
+  if (processed && playbackEngine.state() == PlaybackEngine::State::IDLE) {
+    return;
+  }
+  if (playbackEngine.service() && syncAfterPause_) {
+    syncAfterPause_ = false;
+    radioTransport.transmitMessage();
   }
 }
 
@@ -268,15 +280,15 @@ void Application::serviceReceiver() {
   if (radioTransport.available()) {
     dispatchRadioPacket();
   }
-  playbackEngine.playMessage();
+  playbackEngine.service();
 }
 
 void Application::dispatchRadioPacket() {
   outputController.setErrorIndicator(false);
   switch (radioTransport.takePacket()) {
     case RadioTransport::TOKEN_MESSAGE: {
-      outputController.setOutput(false);
       playbackEngine.setEnabled(false);
+      outputController.setOutput(false);
       if (radioTransport.receiveMessage()) {
         playbackEngine.setEnabled(true);
       } else {

@@ -3,6 +3,7 @@
 OutputController outputController;
 
 void OutputController::begin() {
+  invalidBlinkTimer_.begin();
   // Establish logical OFF before enabling the output drivers.
   digitalWrite(Configuration::PIN_OUT, LOW);
   digitalWrite(Configuration::PIN_OUT_, HIGH);
@@ -70,10 +71,30 @@ void OutputController::blinkRedLED(unsigned long ms) {
   digitalWrite(Configuration::PIN_RED, errorIndicator_);
 }
 
+void OutputController::startInvalidBlink(uint32_t ms) {
+  invalidBlinkTimer_.reset();
+  digitalWrite(Configuration::PIN_RED, HIGH);
+  invalidBlinkTimer_.set_pulse_ms(ms);
+  invalidBlinkTimer_.trigger();
+}
+
+void OutputController::cancelInvalidBlink() {
+  if (invalidBlinkTimer_.is_active()) {
+    invalidBlinkTimer_.reset();
+    digitalWrite(Configuration::PIN_RED, errorIndicator_);
+  }
+}
+
+void OutputController::serviceStatus() {
+  if (invalidBlinkTimer_.is_active() && !invalidBlinkTimer_.read()) {
+    digitalWrite(Configuration::PIN_RED, errorIndicator_);
+  }
+}
+
 // Sets the red LED and other status
 void OutputController::setErrorIndicator(bool status) {
   errorIndicator_ = status;
-  digitalWrite(Configuration::PIN_RED, status);
+  digitalWrite(Configuration::PIN_RED, status || invalidBlinkTimer_.is_active());
   updateFollower();
 }
 
@@ -81,6 +102,7 @@ void OutputController::latchFault(bool blink) {
   if (faultActive_) {
     return;
   }
+  cancelInvalidBlink();
   faultActive_ = true;
   faultBlink_ = blink;
   setOutput(false);

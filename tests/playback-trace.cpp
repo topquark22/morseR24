@@ -9,6 +9,7 @@
 #define radio (*mockRadio)
 #include "EEPROM.h"
 #include "test_helpers.h"
+#include "playback_clock.h"
 #include <cassert>
 #include <iostream>
 #include <iomanip>
@@ -19,10 +20,6 @@ EEPROMMock EEPROM;
 std::array<int,22> pinInputs, pinWrites;
 std::vector<uint32_t> delays;
 
-static int interruptAt=-1,checks=0;
-static void serialHook() {
-  if(++checks==interruptAt) Serial.rx.push_back('x');
-}
 static void stage(std::string data) {
   messageStore.beginStaging(MessageStore::Stage::RADIO);
   assert(messageStore.appendStaged(reinterpret_cast<const byte*>(data.data()),data.size()));
@@ -42,13 +39,23 @@ static void hexText(const std::string& s) {
   std::cout<<std::dec<<';';
 }
 static void capture(const std::string& s,int interrupt=-1,bool manualOn=false) {
+  playbackEngine.setEnabled(false);
   stage(s);
   outputController.setOutput(manualOn);
   playbackEngine.setEnabled(true);
   Serial.output.clear(); Serial.rx.clear(); gpioEvents.clear(); gpioReads.clear(); phases.clear(); delays.clear(); radio.rx.clear();
   EEPROM.clearLog(); radio.tx.clear();
-  checks=0; interruptAt=interrupt; serialAvailableHook=interrupt>0?serialHook:nullptr;
-  playbackEngine.playMessage(); serialAvailableHook=nullptr;
+  if(interrupt>0) {
+    for(int i=0;i<interrupt-1;i++) {
+      outputController.serviceStatus();
+      playbackEngine.service();advancePlaybackInterval();
+    }
+    playbackEngine.cancelCycle();
+    assert(!outputController.logicalSignal()&&playbackEngine.intervalDuration()==0);
+  } else {
+    collectPlaybackCycle();
+  }
+  assert(delays.empty());
   assert(EEPROM.updates.empty()&&radio.tx.empty());
   // Keep red status distinguished from ordinary OFF; only coalesce identical levels.
   std::vector<std::tuple<bool,bool,uint64_t>> normalized;
@@ -94,17 +101,13 @@ int main() {
     }
     capture(s);
   }
-  // Abort before each character, including a modifier, at legacy boundaries.
+  // Cancel after successive service calls, including modifiers and timed phases.
   for(int n=1;n<=12;n++) capture("E$5 _*%h#0",n);
   capture(" ",-1,true); capture("$#%",-1,true); capture("?",-1,true);
-  // Receiver interruption also remains at the existing character boundary.
+  // Receiver role uses exactly the same waveform engine.
   selectConfiguration(true,false);
-  capture("E"); radio.rx.push_back(RF24::Packet{}); // cleared by capture; explicit check below
-  stage("E$5"); Serial.output.clear(); phases.clear(); gpioEvents.clear(); delays.clear(); radio.rx.push_back(RF24::Packet{});
-  playbackEngine.playMessage(); assert(Serial.output=="\n" && delays==std::vector<uint32_t>{3000} && radio.rx.size()==1);
-  radio.rx.clear();
-  playbackEngine.setEnabled(false); application.service(); // dispatch retained packet
-  outputController.setErrorIndicator(false);
+  capture("E");
+  playbackEngine.setEnabled(false);
   selectConfiguration(false,true);
   // Exercise the maximum accepted legacy timing and zero-time modifiers.
   for(uint32_t t:{1U,8640000U,UINT32_MAX/12}) {

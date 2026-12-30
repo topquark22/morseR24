@@ -23,8 +23,32 @@ bool SerialConsole::available() {
   return true;
 }
 
-bool SerialConsole::followerCommandPending() {
-  return Serial.peek() == '>';
+void SerialConsole::playbackCharacter(char c, bool invalid) {
+  if (Serial.availableForWrite() >= (invalid ? 2 : 1)) {
+    Serial.print(c);
+    if (invalid) {
+      Serial.print(F("*"));
+    }
+  }
+}
+
+void SerialConsole::playbackNewline() {
+  if (Serial.availableForWrite() >= 2) {
+    Serial.println();
+  }
+}
+
+void SerialConsole::appendLineByte(byte c, LineResult& result) {
+  if (c == 0) {
+    result = LineResult::INVALID;
+  }
+  if (result != LineResult::INVALID) {
+    if (lineLength_ == LINE_SIZE - 1) {
+      result = LineResult::TRUNCATED;
+    } else {
+      line_[lineLength_++] = c;
+    }
+  }
 }
 
 // Blocking collection of one complete line. Keep at most 63 data bytes,
@@ -47,17 +71,7 @@ SerialConsole::LineResult SerialConsole::readLine(bool initialLine) {
       }
       initialLine = false;
     }
-    if (c == 0) {
-      result = LineResult::INVALID;
-    }
-    if (result == LineResult::INVALID) {
-      continue;
-    }
-    if (lineLength_ == LINE_SIZE - 1) {
-      result = LineResult::TRUNCATED;
-    } else {
-      line_[lineLength_++] = c;
-    }
+    appendLineByte(c, result);
   }
   line_[lineLength_] = 0;
   return result;
@@ -165,34 +179,48 @@ void SerialConsole::processStarCommand() {
   }
 }
 
-void SerialConsole::processInput() {
-  LineResult result = readLine(true);
-
-  if (result == LineResult::COMPLETE && lineLength_ == 0) {
-    application.clearMessage();
-    return;
-  }
-
-  if ('^' != line_[0] && '>' != line_[0] && '*' != line_[0]) {
-    editMessage(result);
-    return;
-  }
-
-  if (result != LineResult::COMPLETE) {
-    if ('>' == line_[0]) {
-      Serial.println();
+bool SerialConsole::processInput() {
+  if (!collectingCommand_) {
+    const int c = Serial.peek();
+    if ('^' != c && '>' != c && '*' != c) {
+      LineResult result = readLine(true);
+      if (result == LineResult::COMPLETE && lineLength_ == 0) {
+        application.clearMessage();
+      } else {
+        editMessage(result);
+      }
+      return true;
     }
-    Serial.println(F("-- Invalid command line"));
-    return;
+    lineLength_ = 0;
+    commandResult_ = LineResult::COMPLETE;
+    collectingCommand_ = true;
   }
 
-  if ('^' == line_[0]) {
-    processManualCommand();
-  } else if ('>' == line_[0]) {
-    processFollowerCommand();
-  } else {
-    processStarCommand();
+  // Never wait for a command delimiter or drain an unbounded burst.
+  for (uint8_t budget = LINE_SIZE; budget > 0 && available(); --budget) {
+    byte c = Serial.read();
+    if ('\n' != c && '\r' != c) {
+      appendLineByte(c, commandResult_);
+      continue;
+    }
+    skipLF_ = ('\r' == c);
+    line_[lineLength_] = 0;
+    collectingCommand_ = false;
+    if (commandResult_ != LineResult::COMPLETE) {
+      if ('>' == line_[0]) {
+        Serial.println();
+      }
+      Serial.println(F("-- Invalid command line"));
+    } else if ('^' == line_[0]) {
+      processManualCommand();
+    } else if ('>' == line_[0]) {
+      processFollowerCommand();
+    } else {
+      processStarCommand();
+    }
+    return true;
   }
+  return false;
 }
 
 void SerialConsole::editMessage(LineResult result) {
