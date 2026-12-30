@@ -162,6 +162,17 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   explicit pause/resume behavior are unchanged.
 - Design: [PLAYBACK.md](PLAYBACK.md), [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
+## Phase 4 — Optional improvement (not an audit defect)
+
+- [ ] FR-14 (nice to have): mirror the existing successful-radio startup
+  beep/double-beep on D7, regardless of the configured follower setting.
+  Preserve the 100 ms master pulse and the two 100 ms slave pulses separated
+  by 100 ms; D7 is LOW during the gap and returns to its normal follower
+  mapping afterward. Keep the startup operation blocking, leave D5/D3 and
+  EEPROM settings unchanged, and retain radio-disabled silence and FAULT
+  precedence. Verify both roles with follower enabled and disabled.
+  See [V7.md](V7.md) and [OUTPUT.md](OUTPUT.md).
+
 ## Outstanding verification (not additional audit defects)
 
 - [ ] Compile the Phase 3 firmware and subsequent changes for classic Nano

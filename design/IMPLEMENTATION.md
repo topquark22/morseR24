@@ -123,7 +123,9 @@ Complete behavior that depends on multiple extracted classes. Implement and veri
 
 Integrate all mode transitions and priorities from the design: local editor affects the transmitter only and ignores the key and radio until commit; normal playback on each device is independent; ^ synchronizes only the message; transmitter manual entry is edge-triggered; slave local keying ignores radio traffic until physical reset without disabling the receiver; incomplete reception retains committed text and pauses output; persistent FAULT reports the cause on the console and requires investigation/reset.
 
-Verify all functional requirements, including FR-12 (auxiliary controller and existing USB workflow), and the non-functional requirements in V7.md. Work through the detailed verification plans in each design document, with particular emphasis on:
+Optional FR-14 (nice to have): assert D7 in step with the existing successful-radio startup blink/double-blink on D2, irrespective of the follower setting, and restore normal follower mapping afterward. Retain the blocking startup pattern and leave normal signal outputs unchanged.
+
+Verify all mandatory functional requirements, including FR-12 (auxiliary controller and existing USB workflow), and the non-functional requirements in V7.md. Work through the detailed verification plans in each design document, with particular emphasis on:
 
 - Reproducible Nano and Uno builds with the tested minimum dependencies; actual flash, static SRAM and stack headroom.
 - Byte-for-byte EEPROM compatibility across all four valid initialized banks, physical reset and firmware upgrade; no unintended writes, migration or defaults substitution.
