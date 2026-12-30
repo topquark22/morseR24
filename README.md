@@ -164,6 +164,42 @@ The radio power is set by jumpers on pins A0, A1.
 | GND | -   | LOW         |
 | GND | GND | MIN         |
 
+For external radio modules, start with LOW (A0 grounded, A1 open) and increase
+the power only if needed. Reset the device after changing the jumpers.
+
+In a hardware test on 2026-12-30, using a Nano with an external radio as the
+master and an integrated Nano + nRF24L01 board as the slave, an alternating
+20-packet A/B startup test gave the following results with the standalone
+receiver sketch:
+
+| Master power | Unique packets received |
+|--------------|-------------------------|
+| MAX          | 8/20 (40%)              |
+| LOW          | 20/20 (100%)            |
+
+At MAX, both transmission buffer paths received 4/10 packets. At LOW, both
+received 10/10 (with one additional reception of packet 1). The original v7
+PHASE3 firmware was then restored on both devices, and the ^1 and ^0 commands
+worked at LOW without any firmware modifications. These are observations
+from one hardware setup, not a general specification for all radios.
+An earlier device ID mismatch caused by A5 was corrected before these
+tests. No external decoupling capacitor was fitted to the master's radio;
+insufficient supply decoupling is suspected, but the electrical cause was
+not conclusively established. A successful local TX result does not prove
+that the slave received the packet.
+
+For an external radio, it is recommended to add a 10 µF capacitor across
+the module's 3.3 V supply and GND, as close to the module as possible, with
+a 100 nF ceramic capacitor in parallel if practical. See the
+[RF24 troubleshooting guide](https://nrf24.github.io/RF24/md_COMMON__ISSUES.html).
+On a classic Nano, the 3v3 pin is not adjacent to a GND pin, and a plugboard
+layout may leave no convenient nearby holes for the capacitor. If possible,
+fit the capacitor at the external radio's power connections or on its supply
+adapter instead. Do not use the adjacent REF (AREF) pin as ground; it is the
+ADC reference and grounding it can interfere with analog measurements or
+damage the device. Observe the polarity of polarized capacitors and install
+them with power disconnected.
+
 ## Standalone mode
 
 If not using a radio:
