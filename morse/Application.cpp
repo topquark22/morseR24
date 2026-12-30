@@ -284,7 +284,6 @@ void Application::serviceReceiver() {
 }
 
 void Application::dispatchRadioPacket() {
-  outputController.setErrorIndicator(false);
   switch (radioTransport.takePacket()) {
     case RadioTransport::TOKEN_MESSAGE: {
       playbackEngine.setEnabled(false);

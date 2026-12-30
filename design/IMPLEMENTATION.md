@@ -91,20 +91,31 @@ As each extraction completes, the role-oriented files should shrink. Ultimately 
 
 With the class extractions complete and regression-tested, convert the existing blocking operation into cooperative, non-blocking service. Use the agreed GPIOUtils timing primitives where appropriate; retain existing debouncing and ADC conditioning. Each component should retain ownership of its own state and timing, with Application coordinating service calls. Do not introduce a general-purpose scheduler, dynamic allocation, or queues of future waveform phases.
 
-Retain the existing radio packet format and valid user-facing behavior during this phase. Keep rare EEPROM writes synchronous and changed-byte-only. Treat any unavoidable bounded library or hardware calls separately from application-level blocking waits.
+Retain the existing radio packet format and valid user-facing behavior during this phase. Eliminate blocking only where useful background work needs to continue. Keep startup indications, the exclusive serial message editor (with local logical output OFF and no radio transmissions while editing), rare EEPROM writes, occasional console diagnostics and whole-message transmission synchronous. EEPROM writes remain changed-byte-only. Persistent FAULT indications need not support concurrent normal operation. Do not introduce a state machine solely to remove an intentional wait. Treat bounded library/hardware calls separately from application-level blocking waits; measure single-packet RF24 write latency before deciding whether to change it.
 
 ### 5.1 Conversion order
 
 | Step | Component | Scope |
 |------|-----------|-------|
-| 3.1 | OutputController | Replace blocking status flashes with non-blocking status patterns and arbitration. Preserve existing output, PWM and follower mapping; verify fault precedence and rollover. |
+| 3.1 | OutputController | Make runtime status indications cooperative, retaining blocking startup blinks and persistent FAULT behavior. Use GPIOUtils OneShotEvent for invalid-character and one-second communication-error indications (Phase 3 audit item 1); coalesce errors, restore the current follower state and preserve fault precedence. Complete periodic A7 sampling and live PWM adjustment during sustained ON (audit item 2). Verify rollover and output mapping. |
 | 3.2 | ManualControl | Convert blocking local keying and polling to cooperative debounced key service. Keep existing role behavior; integrate new remote timeout/refresh policy in Phase 4. |
 | 3.3 | PlaybackEngine | Schedule individual Encoder marks and gaps and the repetition pause with non-blocking phase timing. Support cancellation and restart without blocking other services. Preserve waveform timing and whitespace rules. |
-| 3.4 | SerialConsole | Convert line collection, commands, editor service and diagnostic handling to bounded cooperative service. Preserve the agreed serial grammar and editor semantics. |
-| 3.5 | RadioTransport | Replace blocking packet reception, transmission waits and inter-packet delays with cooperative service and deadlines using the existing packet format. Retain incomplete-reception rollback and one-way operation. |
-| 3.6 | Application | Coordinate the non-blocking services and ensure no application-level blocking remains in normal playback or radio/control service. Verify responsiveness, timing rollover and cancellation with concurrent ordinary activities. |
+| 3.4 | SerialConsole | Completed in 3.3 and reviewed in 3.4: collect ordinary commands cooperatively and make playback-character logging best-effort. Keep the exclusive blocking editor and occasional synchronous diagnostics. Preserve serial grammar and editor semantics. |
+| 3.5 | RadioTransport | Packet dispatch is already independent of the playback cursor. Whole-message transmission is intentionally synchronous, including its existing 100 ms inter-packet waits (unnecessary to convert). Retain legacy receive assembly and rollback; recommend deferring cooperative receive deadlines to Phase 4 with the new framing (audit item 4). Measure single-packet RF24 write latency on working hardware before changing the link driver (audit item 5). Preserve one-way operation. |
+| 3.6 | Application | Complete the cooperative service integration advanced to 3.3. Review and simplify the legacy idle-iteration playback gate so ordinary complete or rejected commands cannot indefinitely defer starting an idle message (audit item 3). Verify responsiveness, timing rollover and cancellation during ordinary concurrent activities, excluding agreed synchronous operations. |
 
-Convert and test one component at a time, keeping the sketch compilable between steps. Recheck the prior waveform, serial, radio and EEPROM regression cases as applicable; measure flash, SRAM, timing and service latency on the target hardware. Existing blocking paths in components not yet converted remain transitional until their own step. Do not introduce the new radio protocol or expand mode-transition behavior merely to complete the non-blocking conversion.
+Convert and test one component at a time, keeping the sketch compilable between steps. Recheck the prior waveform, serial, radio and EEPROM regression cases as applicable; measure flash, SRAM, timing and service latency on the target hardware. The retained synchronous operations above are intentional exceptions, not evidence of unfinished refactoring. Do not introduce the new radio protocol or expand mode-transition behavior merely to complete the non-blocking conversion.
+
+### 5.2 Phase 3 final audit closure
+
+- Item 1 — One-second communication-error indication: implemented using GPIOUtils OneShotEvent; host tests cover expiration, rollover, coalescing and persistent fault precedence. Physical verification remains pending.
+- Item 2 — Periodic A7 sampling and live PWM adjustment: pending.
+- Item 3 — Remove unnecessary idle-playback gating: pending.
+- Item 4 — Blocking legacy message reception: recommended for deferral until Phase 4; no change to the legacy packet format.
+- Item 5 — Single-packet RF24 write latency: hardware verification pending; do not introduce an unverified asynchronous driver.
+- Item 6 — Reconcile the implementation plan and LONG_PASTA.md with the deliberate blocking exceptions and audit decisions; the plan is updated here.
+
+Run the regression harness after each fix and preserve the unresolved hardware verification and mode-policy work in the audit backlog. Do not mark unimplemented or unverified work complete.
 
 ## 6. Phase 4 — Integration and verification
 

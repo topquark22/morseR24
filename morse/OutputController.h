@@ -27,6 +27,7 @@ public:
   void startInvalidBlink(uint32_t ms);
   void cancelInvalidBlink();
   void serviceStatus();
+  // Start a finite communication-error indication, or explicitly clear it.
   void setErrorIndicator(bool status);
 
   // Retain the existing latched fault and its solid/blinking indication.
@@ -36,11 +37,13 @@ public:
 
 private:
   void updateFollower();
+  void applyErrorIndicator(bool status);
 
   bool logicalSignal_ = false;
   bool followerEnabled_ = Configuration::DEFAULT_FOLLOWER;
   bool errorIndicator_ = false;
   OneShotEvent invalidBlinkTimer_{0, false};
+  OneShotEvent communicationErrorTimer_{1000, false};
 
   bool faultActive_ = false;
   bool faultBlink_ = false;

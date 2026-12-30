@@ -20,9 +20,10 @@ bring forward the new radio protocol to close an audit item prematurely.
 
 ### Phase 1 item 5 — Transient communication-error indication (Medium)
 
-- [ ] Complete the finite communication-error indication in step 3.1
-  (OutputController); verify its timely service once Phase 3 integration is
-  complete.
+- [x] Complete the finite communication-error indication in step 3.1
+  (OutputController) using a GPIOUtils one-shot. Host regression tests verify
+  expiry, coalescing, rollover, follower restoration and fault precedence.
+- [ ] Verify its timely service on the physical circuits during integration.
 - Reproduction: after a rejected packet or failed reception, D2/D7 can remain
   asserted until another packet arrives.
 - Acceptance: indicate a communication error for one second, then restore the

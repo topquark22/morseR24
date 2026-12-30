@@ -51,23 +51,44 @@ int main() {
     if(!master) assert(!std::get<1>(phases[1])&&std::get<1>(phases[2]));
   }
   out.setFollower(false); indicators(false); assert(out.logicalSignal());
+  // The communication-error pulse supersedes an informational blink, including across rollover.
+  mockMillis=UINT32_MAX-500; delays.clear();
+  out.startInvalidBlink(2000);
+  assert(pinWrites[C::PIN_RED]==HIGH && pinWrites[C::PIN_OUT2]==LOW);
   out.setErrorIndicator(true); indicators(true); assert(out.logicalSignal());
-  // Communication errors retain the existing latched behaviour until the caller clears them.
-  mockMillis+=5000; delays.clear(); gpioEvents.clear();
+  mockMillis+=500; gpioEvents.clear();
+  out.setErrorIndicator(true); out.startInvalidBlink(2000); out.serviceStatus();
   assert(!out.serviceFault()); indicators(true); assert(delays.empty() && gpioEvents.empty());
   out.setFollower(true); indicators(true);
-  out.setErrorIndicator(false);
+  mockMillis+=499; out.serviceStatus(); indicators(true);
+  ++mockMillis; out.serviceStatus();
   assert(pinWrites[C::PIN_RED]==LOW && pinWrites[C::PIN_OUT2]==HIGH);
+  assert(out.logicalSignal());
+  // Fresh errors get a new pulse; expiration uses the current, not the saved, signal/follower.
+  for(bool signal:{false,true}) for(bool follower:{false,true}) {
+    out.setErrorIndicator(true); indicators(true);
+    out.setOutput(signal); out.setFollower(follower); indicators(true);
+    mockMillis+=999; out.serviceStatus(); indicators(true);
+    gpioEvents.clear(); ++mockMillis; out.serviceStatus();
+    assert(pinWrites[C::PIN_RED]==LOW && pinWrites[C::PIN_OUT2]==(signal&&follower));
+    assert(out.logicalSignal()==signal);
+    for(auto e:gpioEvents) assert(std::get<1>(e)==C::PIN_RED || std::get<1>(e)==C::PIN_OUT2);
+    gpioEvents.clear(); out.serviceStatus(); assert(gpioEvents.empty()&&delays.empty());
+  }
   out.setOutput(false); assertOff(); indicators(false);
-  out.setOutput(true); mockMillis=UINT32_MAX-100; out.latchFault(true); assert(out.faultActive()); assertOff(); indicators(true);
+  out.setOutput(true); mockMillis=UINT32_MAX-100;
+  out.setErrorIndicator(true); out.latchFault(true); assert(out.faultActive()); assertOff(); indicators(true);
   mockMillis+=249; assert(out.serviceFault()); indicators(true);
   mockMillis+=1; assert(out.serviceFault()); indicators(false);
+  out.setErrorIndicator(true); out.startInvalidBlink(100); out.serviceStatus(); indicators(false);
   reads=adcReads; out.setOutput(true); assertOff(); indicators(false); assert(!out.logicalSignal() && adcReads==reads);
   mockMillis+=250; assert(out.serviceFault()); indicators(true);
   out.latchFault(false); mockMillis+=250; assert(out.serviceFault()); indicators(false);
+  mockMillis+=250; assert(out.serviceFault()); out.serviceStatus(); indicators(true);
+  mockMillis+=250; assert(out.serviceFault()); out.serviceStatus(); indicators(false);
   // A separate fresh object latches a solid fault indefinitely.
   OutputController solid; solid.begin(); solid.latchFault(false); mockMillis+=10000;
   assert(solid.serviceFault()); assertOff(); indicators(true); solid.setOutput(true); assertOff();
   assert(Serial.output.empty());
-  std::cout<<"Isolated OutputController startup, logical/follower mapping, blocking startup blinks, legacy status, PWM sampling, fault inhibition and rollover passed\n";
+  std::cout<<"Isolated OutputController startup, logical/follower mapping, blocking startup blinks, timed communication errors, PWM sampling, fault inhibition and rollover passed\n";
 }

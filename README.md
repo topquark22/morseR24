@@ -104,7 +104,9 @@ Continuous fast blink (250 ms on, 250 ms off):
 Solid red:
 - Slave mode is enabled and the radio is disabled. This is an unsupported configuration.
 - The configured radio channel or device ID is invalid.
-- On a running slave, a rejected radio packet or failed message reception asserts the error indication until the next packet is processed successfully. Failed message reception also pauses playback and preserves the previous committed message.
+
+One-second red indication:
+- On a running slave, a rejected radio packet or failed message reception asserts the error indication for one second, even if no further packet arrives. Repeated errors during the indication do not extend it. Failed message reception also pauses playback and preserves the previous committed message; the end of the indication does not resume playback.
 
 Startup faults inhibit normal output and report the specific cause as a `FAULT:` message in the serial monitor. Correct the cause and reset the device; there is no automatic recovery from a startup fault.
 

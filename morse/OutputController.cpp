@@ -4,6 +4,7 @@ OutputController outputController;
 
 void OutputController::begin() {
   invalidBlinkTimer_.begin();
+  communicationErrorTimer_.begin();
   // Establish logical OFF before enabling the output drivers.
   digitalWrite(Configuration::PIN_OUT, LOW);
   digitalWrite(Configuration::PIN_OUT_, HIGH);
@@ -72,6 +73,9 @@ void OutputController::blinkRedLED(unsigned long ms) {
 }
 
 void OutputController::startInvalidBlink(uint32_t ms) {
+  if (faultActive_ || errorIndicator_) {
+    return;
+  }
   invalidBlinkTimer_.reset();
   digitalWrite(Configuration::PIN_RED, HIGH);
   invalidBlinkTimer_.set_pulse_ms(ms);
@@ -86,13 +90,36 @@ void OutputController::cancelInvalidBlink() {
 }
 
 void OutputController::serviceStatus() {
+  if (faultActive_) {
+    return;
+  }
+  if (communicationErrorTimer_.is_active() && !communicationErrorTimer_.read()) {
+    setErrorIndicator(false);
+  }
   if (invalidBlinkTimer_.is_active() && !invalidBlinkTimer_.read()) {
     digitalWrite(Configuration::PIN_RED, errorIndicator_);
   }
 }
 
-// Sets the red LED and other status
 void OutputController::setErrorIndicator(bool status) {
+  if (faultActive_) {
+    return;
+  }
+  if (status) {
+    // Coalesce errors during the active pulse without extending it.
+    if (communicationErrorTimer_.read()) {
+      return;
+    }
+    communicationErrorTimer_.trigger();
+    invalidBlinkTimer_.reset();
+  } else {
+    communicationErrorTimer_.reset();
+  }
+  applyErrorIndicator(status);
+}
+
+// Apply the communication-error or persistent-fault indicator level.
+void OutputController::applyErrorIndicator(bool status) {
   errorIndicator_ = status;
   digitalWrite(Configuration::PIN_RED, status || invalidBlinkTimer_.is_active());
   updateFollower();
@@ -103,10 +130,11 @@ void OutputController::latchFault(bool blink) {
     return;
   }
   cancelInvalidBlink();
+  communicationErrorTimer_.reset();
   faultActive_ = true;
   faultBlink_ = blink;
   setOutput(false);
-  setErrorIndicator(true);
+  applyErrorIndicator(true);
   faultLastChange_ = millis();
 }
 
@@ -114,7 +142,7 @@ bool OutputController::serviceFault() {
   if (faultActive_ && faultBlink_) {
     uint32_t now = millis();
     if (now - faultLastChange_ >= 250) {
-      setErrorIndicator(!errorIndicator_);
+      applyErrorIndicator(!errorIndicator_);
       faultLastChange_ = now;
     }
   }

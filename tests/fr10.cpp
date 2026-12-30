@@ -127,8 +127,14 @@ static void runtimeCases() {
     assert(!outputController.serviceFault() && !playbackEngine.enabled() && pinWrites[Configuration::PIN_OUT_]==LOW);
     assert(EEPROM.updates.empty()&&EEPROM.data==prior&&messageStore.followerEnabled()&&messageStore.dotDuration()==100&&messageStore.pauseDuration()==3000);
   }
-  radio.rx.push_back(control(RadioTransport::TOKEN_MANUAL,0)); loop(); off();
-  assert(!outputController.serviceFault());
+  // Even a valid packet cannot shorten the error pulse; normal service expires it across rollover.
+  mockMillis+=500;
+  radio.rx.push_back(control(RadioTransport::TOKEN_MANUAL,0)); loop(); off(); indicator(true);
+  radio.rx.push_back(control(99,0)); loop(); off(); indicator(true);
+  mockMillis+=499; loop(); off(); indicator(true);
+  ++mockMillis; loop(); off(); indicator(false);
+  assert(!outputController.serviceFault()&&!playbackEngine.enabled());
+  assert(EEPROM.data==prior&&EEPROM.updates.empty());
   // Invalid/incomplete active message transaction: old text survives, signal OFF, no persistent fault.
   auto invalidReceive=[&](std::vector<Packet> frames) {
     outputController.setOutput(true); playbackEngine.setEnabled(false); EEPROM.clearLog(); radio.rx.clear();
@@ -138,6 +144,10 @@ static void runtimeCases() {
     off(); indicator(true);
     assert(messageStore.messageLength()==2&&messageStore.message()[0]=='O'&&messageStore.message()[1]=='K'&&messageStore.message()[2]==0);
     assert(EEPROM.updates.empty()&&EEPROM.data==prior);
+    mockMillis+=999; loop(); off(); indicator(true);
+    ++mockMillis; loop(); off(); indicator(false);
+    assert(!playbackEngine.enabled()&&!outputController.serviceFault());
+    assert(EEPROM.updates.empty()&&EEPROM.data==prior&&radio.tx.empty());
   };
   invalidReceive({data("PARTIAL")});
   invalidReceive({data("PARTIAL"),control(RadioTransport::TOKEN_MANUAL,1)});
