@@ -6,6 +6,7 @@
 #include "PlaybackEngine.h"
 #include "SerialConsole.h"
 #include "RadioTransport.h"
+#include "test_helpers.h"
 #define radio (*mockRadio)
 #include "EEPROM.h"
 #include <cassert>
@@ -61,12 +62,7 @@ static void run(bool master, std::vector<std::string> input, const std::string& 
   assert((Serial.output.find("Invalid message; entry cleared")!=std::string::npos)==rejected);
   assert(master? !radio.tx.empty():radio.tx.empty());
   if(master) {
-    std::string transmitted;
-    for(auto p:radio.tx) {
-      assert(p[0]==RadioTransport::TOKEN_MESSAGE);
-      for(int i=1;i<32&&p[i];i++) transmitted.push_back(p[i]);
-    }
-    assert(transmitted==expected && radio.tx.back()[1]==0);
+    assert(radio.tx==messagePackets(expected));
   }
 }
 template<class F> static void separate(F f) {

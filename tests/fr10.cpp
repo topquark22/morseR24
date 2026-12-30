@@ -105,15 +105,6 @@ static void faultCases() {
     validateFault(true,"Radio data rate configuration failed",before);
   });
 }
-static Packet control(int token, uint32_t value) {
-  Packet p{}; p[0]=token; for(int i=1;i<=4;i++) p[i]=(value>>(8*(4-i)))&0xff; return p;
-}
-static Packet data(std::string s) {
-  Packet p{}; p[0]=RadioTransport::TOKEN_MESSAGE;
-  assert(s.size()<=31);
-  std::memcpy(p.data()+1,s.data(),s.size());
-  return p;
-}
 static void runtimeCases() {
   initialized(); pinInputs[Configuration::PIN_XRMODE]=LOW; setup();
   assert(!outputController.serviceFault()&&radio.starts==1&&radio.checks==1&&radio.rates==1&&radio.pipes==1);
@@ -122,15 +113,15 @@ static void runtimeCases() {
   assert(Serial.output.find("Configured as slave")!=std::string::npos);
   auto prior=EEPROM.data;
   playbackEngine.setEnabled(false); outputController.setOutput(true); EEPROM.clearLog();
-  for(auto p:{control(RadioTransport::TOKEN_MANUAL,2),control(RadioTransport::TOKEN_MANUAL,256),control(RadioTransport::TOKEN_FOLLOWER,2),control(RadioTransport::TOKEN_FOLLOWER,256),control(RadioTransport::TOKEN_SPEED,301),control(RadioTransport::TOKEN_PAUSE,999),control(99,0)}) {
+  for(auto p:{radioControl(Type::MANUAL_SET,2),radioControl(Type::MANUAL_SET,256),radioControl(Type::FOLLOWER,2),radioControl(Type::FOLLOWER,256),radioControl(Type::SPEED,301),radioControl(Type::PAUSE,999),radioControl(static_cast<Type>(99),0)}) {
     radio.rx.push_back(p); loop();
     assert(!outputController.serviceFault() && !playbackEngine.enabled() && pinWrites[Configuration::PIN_OUT_]==LOW);
     assert(EEPROM.updates.empty()&&EEPROM.data==prior&&messageStore.followerEnabled()&&messageStore.dotDuration()==100&&messageStore.pauseDuration()==3000);
   }
   // Even a valid packet cannot shorten the error pulse; normal service expires it across rollover.
   mockMillis+=500;
-  radio.rx.push_back(control(RadioTransport::TOKEN_MANUAL,0)); loop(); off(); indicator(true);
-  radio.rx.push_back(control(99,0)); loop(); off(); indicator(true);
+  radio.rx.push_back(radioControl(Type::MANUAL_SET,0)); loop(); off(); indicator(true);
+  radio.rx.push_back(radioControl(static_cast<Type>(99),0)); loop(); off(); indicator(true);
   mockMillis+=499; loop(); off(); indicator(true);
   ++mockMillis; loop(); off(); indicator(false);
   assert(!outputController.serviceFault()&&!playbackEngine.enabled());
@@ -139,7 +130,8 @@ static void runtimeCases() {
   auto invalidReceive=[&](std::vector<Packet> frames) {
     outputController.setOutput(true); playbackEngine.setEnabled(false); EEPROM.clearLog(); radio.rx.clear();
     for(auto p:frames) radio.rx.push_back(p);
-    loop();
+    while(!radio.rx.empty()) loop();
+    if(messageStore.stagedLength()) {mockMillis+=1000;loop();}
     assert(!outputController.serviceFault()&&!playbackEngine.enabled());
     off(); indicator(true);
     assert(messageStore.messageLength()==2&&messageStore.message()[0]=='O'&&messageStore.message()[1]=='K'&&messageStore.message()[2]==0);
@@ -149,17 +141,17 @@ static void runtimeCases() {
     assert(!playbackEngine.enabled()&&!outputController.serviceFault());
     assert(EEPROM.updates.empty()&&EEPROM.data==prior&&radio.tx.empty());
   };
-  invalidReceive({data("PARTIAL")});
-  invalidReceive({data("PARTIAL"),control(RadioTransport::TOKEN_MANUAL,1)});
-  invalidReceive({data(std::string(1,(char)0xff))});
-  std::vector<Packet> oversized;
-  for(int i=0;i<7;i++) oversized.push_back(data(std::string(31,'A')));
-  oversized.push_back(data(std::string(24,'A')));
-  invalidReceive(oversized);
+  auto partial=messagePackets("PARTIAL");partial.pop_back();
+  invalidReceive(partial);
+  auto wrong=messagePackets("PARTIAL");wrong[1][2]=1;
+  invalidReceive(wrong);
+  auto invalid=messagePackets("A");invalid[1][3]=0xff;
+  invalidReceive(invalid);
+  auto corrupt=messagePackets("ABC");corrupt[1][3]='X';
+  invalidReceive(corrupt);
   // A valid full-area transaction is still accepted; no write to adjacent fields.
-  for(int i=0;i<7;i++) radio.rx.push_back(data(std::string(31,'A')));
-  radio.rx.push_back(data(std::string(23,'A'))); radio.rx.push_back(data(""));
-  EEPROM.clearLog(); loop();
+  for(auto p:messagePackets(std::string(240,'A'))) radio.rx.push_back(p);
+  EEPROM.clearLog(); while(!radio.rx.empty()) loop();
   assert(!outputController.serviceFault()&&playbackEngine.enabled()&&messageStore.messageLength()==240&&messageStore.message()[240]==0);
   for(int i=0;i<240;i++) assert(EEPROM.data[i]=='A');
   for(int i=240;i<1024;i++) assert(EEPROM.data[i]==prior[i]);
@@ -167,10 +159,17 @@ static void runtimeCases() {
   selectConfiguration(true,true); radio.txOK=false; radio.tx.clear(); Serial.output.clear();
   radioTransport.transmitMessage();
   assert(radio.tx.size()==1 && Serial.output.find("Radio TX failed")!=std::string::npos&&!outputController.serviceFault());
-  radio.tx.clear(); radioTransport.transmitInteger(RadioTransport::TOKEN_SPEED,100);
+  radio.tx.clear(); radioTransport.transmitControl(Type::SPEED,100);
   assert(radio.tx.size()==1&&!outputController.serviceFault());
-  radio.txOK=true; radio.tx.clear(); radioTransport.transmitInteger(RadioTransport::TOKEN_SPEED,100);
+  radio.txOK=true; radio.tx.clear(); radioTransport.transmitControl(Type::SPEED,100);
   assert(radio.tx.size()==1&&!outputController.serviceFault());
+  // A local TX failure on a disconnected chip is a persistent Application fault.
+  radio.txOK=false;radio.connected=false;radio.tx.clear();
+  application.setManualOutput(true);
+  assert(radio.tx.size()==1&&outputController.faultActive()&&!outputController.logicalSignal()&&!playbackEngine.enabled());
+  const auto attempts=radio.tx.size();const auto reads=radio.reads;
+  application.service();mockMillis+=1000;application.service();
+  assert(radio.tx.size()==attempts&&radio.reads==reads);
 }
 int main(int argc,char**) {
   if(argc>1) {

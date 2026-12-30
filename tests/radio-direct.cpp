@@ -22,14 +22,13 @@ using RT=RadioTransport;
 static void field(int offset,uint32_t v) {
   for(int i=0;i<4;i++) EEPROM.data[offset+i]=(v>>(8*i))&255;
 }
-static Packet control(int token,uint32_t value) {
-  Packet p{};p[0]=token;
-  for(int i=1;i<=4;i++) p[i]=(value>>(8*(4-i)))&255;
-  return p;
-}
-static Packet text(std::string s) {
-  Packet p{};p[0]=RT::TOKEN_MESSAGE;
-  for(size_t i=0;i<s.size();i++)p[i+1]=s[i];return p;
+using Result=RT::ReceiveResult;
+static RT::ReceiveEvent deliver(Packet packet) {
+  radio.rx.push_back(packet);
+  auto reads=radio.reads;
+  auto event=radioTransport.serviceReceive();
+  assert(radio.reads==reads+1);
+  return event;
 }
 int main() {
   pinInputs.fill(HIGH);pinWrites.fill(LOW);
@@ -38,39 +37,93 @@ int main() {
   bool initialized;assert(messageStore.begin(initialized)==nullptr&&!initialized);
   // A slave cannot transmit even if its transport API is called directly.
   for(bool enabled:{false,true}) {
-    playbackEngine.setEnabled(enabled);radioTransport.transmitMessage();radioTransport.transmitInteger(RT::TOKEN_MANUAL,1);
+    playbackEngine.setEnabled(enabled);radioTransport.transmitMessage();radioTransport.transmitControl(Type::MANUAL_SET,1);
     assert(radio.tx.empty()&&playbackEngine.enabled()==enabled);
   }
   unsigned cases=0;
-  for(int token:{0,1,2,3,5,255}) for(uint32_t value:{0U,1U,0x01020304U,0x80000000U,0xFFFFFFFFU}) {
-    radio.rx.push_back(control(token,value));auto reads=radio.reads;
-    assert(radioTransport.available()&&radioTransport.peekPacketType()==token);
-    assert(radioTransport.available()&&radioTransport.peekPacketType()==token&&radio.reads==reads+1);
-    assert(radioTransport.takePacket()==token&&radioTransport.decodeInteger()==value&&radio.reads==reads+1);
-    assert(!radioTransport.available());++cases;
+  for(Type type:{Type::MANUAL_SET,Type::MANUAL_REFRESH,Type::SPEED,Type::PAUSE,Type::FOLLOWER,static_cast<Type>(255)}) {
+    for(uint32_t value:{0U,1U,0x01020304U,0x80000000U,0xFFFFFFFFU}) {
+      auto event=deliver(radioControl(type,value));
+      bool valid=type==Type::SPEED||type==Type::PAUSE||(type!=static_cast<Type>(255)&&value<=1);
+      assert(event.result==(valid?Result::CONTROL:Result::INVALID_PACKET));
+      if(valid) assert(event.type==type&&event.value==value);
+      assert(radioTransport.serviceReceive().result==Result::NONE);++cases;
+    }
   }
-  // All legal committed lengths, using the legacy zero termination and 31-byte blocks.
+  playbackEngine.setEnabled(false);outputController.setOutput(true);gpioEvents.clear();
+  // All legal committed lengths, with exactly one read per service call.
   for(size_t n=0;n<=240;n++) {
     std::string expected(n,'A');
-    for(size_t i=0;i<n;i+=31) radio.rx.push_back(text(expected.substr(i,31)));
-    radio.rx.push_back(text(""));
-    assert(radioTransport.available()&&radioTransport.takePacket()==RT::TOKEN_MESSAGE);
-    playbackEngine.setEnabled(false);outputController.setOutput(true);gpioEvents.clear();
-    assert(radioTransport.receiveMessage());
+    auto packets=messagePackets(expected);
+    auto prior=EEPROM.data;EEPROM.clearLog();
+    radio.rx.assign(packets.begin(),packets.end());
+    for(size_t i=0;i<packets.size();i++) {
+      auto reads=radio.reads;
+      auto event=radioTransport.serviceReceive();
+      assert(radio.reads==reads+1&&radio.rx.size()==packets.size()-i-1);
+      assert(event.result==(i==0?Result::MESSAGE_STARTED:i+1==packets.size()?Result::MESSAGE_COMMITTED:Result::NONE));
+      if(i+1<packets.size()) assert(EEPROM.data==prior&&EEPROM.updates.empty());
+    }
     assert(!playbackEngine.enabled()&&outputController.logicalSignal()&&gpioEvents.empty());
     assert(messageStore.messageLength()==n&&std::string(reinterpret_cast<const char*>(messageStore.message()),n)==expected);
-    assert(radio.rx.empty()&&!radioTransport.available()&&radio.tx.empty());++cases;
+    assert(radio.rx.empty()&&radioTransport.serviceReceive().result==Result::NONE&&radio.tx.empty());++cases;
   }
-  // Receive failure neither drives outputs nor commits a staged replacement.
   auto prior=EEPROM.data;EEPROM.clearLog();delays.clear();
-  radio.rx.push_back(text("PARTIAL"));
-  assert(radioTransport.available()&&radioTransport.takePacket()==RT::TOKEN_MESSAGE);
-  assert(!radioTransport.receiveMessage()&&delays==std::vector<uint32_t>(100,10));
-  assert(EEPROM.data==prior&&EEPROM.updates.empty()&&messageStore.stagedLength()==0);
-  assert(!playbackEngine.enabled()&&outputController.logicalSignal()&&gpioEvents.empty());++cases;
-  selectConfiguration(false,true);auto reads=radio.reads,checks=radio.availabilityChecks,starts=radio.starts;
-  assert(radioTransport.begin()==nullptr&&!radioTransport.available());
-  radioTransport.transmitMessage();radioTransport.transmitInteger(RT::TOKEN_MANUAL,1);
+  auto unchanged=[&] {
+    assert(EEPROM.data==prior&&EEPROM.updates.empty()&&messageStore.stagedLength()==0);
+    assert(!playbackEngine.enabled()&&outputController.logicalSignal()&&gpioEvents.empty()&&delays.empty());
+    ++cases;
+  };
+  auto frames=messagePackets(std::string(30,'B'));
+  auto start=[&] {assert(deliver(frames[0]).result==Result::MESSAGE_STARTED);};
+  auto accept=[&] {assert(deliver(frames[1]).result==Result::NONE);};
+  // Out-of-order DATA; missing DATA at END; conflicting duplicate.
+  start();assert(deliver(frames[2]).result==Result::MESSAGE_FAILED);unchanged();
+  start();accept();assert(deliver(frames.back()).result==Result::MESSAGE_FAILED);unchanged();
+  start();accept();auto bad=frames[1];bad[3]='C';
+  assert(deliver(bad).result==Result::MESSAGE_FAILED);unchanged();
+  // Invalid padding, NUL, first-byte EEPROM sentinel, and CRC mismatch.
+  start();accept();bad=frames[2];bad[4]=1;
+  assert(deliver(bad).result==Result::MESSAGE_FAILED);unchanged();
+  start();bad=frames[1];bad[3]=0;
+  assert(deliver(bad).result==Result::MESSAGE_FAILED);unchanged();
+  start();bad=frames[1];bad[3]=255;
+  assert(deliver(bad).result==Result::MESSAGE_FAILED);unchanged();
+  start();bad=frames[1];bad[3]='C';
+  assert(deliver(bad).result==Result::NONE);
+  assert(deliver(frames[2]).result==Result::NONE);
+  assert(deliver(frames.back()).result==Result::MESSAGE_FAILED);unchanged();
+  start();accept();assert(deliver(frames[2]).result==Result::NONE);
+  bad=frames.back();bad[3]^=1;
+  assert(deliver(bad).result==Result::MESSAGE_FAILED);unchanged();
+  // Duplicates, malformed BEGIN, and independent controls cannot move the deadline.
+  mockMillis=UINT32_MAX-500;start();mockMillis+=100;accept();
+  mockMillis+=999;
+  assert(deliver(frames[1]).result==Result::NONE);
+  bad=frames[0];bad[2]=241;
+  assert(deliver(bad).result==Result::INVALID_PACKET);
+  assert(deliver(radioControl(Type::FOLLOWER,1)).result==Result::CONTROL);
+  ++mockMillis;
+  radio.rx.push_back(frames.back());
+  auto reads=radio.reads;
+  assert(radioTransport.serviceReceive().result==Result::MESSAGE_TIMEOUT&&radio.reads==reads);
+  assert(radioTransport.serviceReceive().result==Result::NONE&&radio.rx.empty());unchanged();
+  // Cancellation and a later orphaned fragment must not commit.
+  start();accept();radioTransport.cancelReceive();
+  assert(deliver(frames[2]).result==Result::NONE);
+  assert(deliver(frames.back()).result==Result::NONE);unchanged();
+  // A new BEGIN supersedes a partial message; identical duplicate DATA is harmless.
+  start();accept();
+  auto replacement=messagePackets("NEW");
+  assert(deliver(replacement[0]).result==Result::MESSAGE_STARTED);
+  assert(deliver(replacement[1]).result==Result::NONE);
+  assert(deliver(replacement[1]).result==Result::NONE);
+  assert(EEPROM.data==prior&&EEPROM.updates.empty());
+  assert(deliver(replacement[2]).result==Result::MESSAGE_COMMITTED);
+  assert(messageStore.messageLength()==3&&std::memcmp(messageStore.message(),"NEW",3)==0);++cases;
+  selectConfiguration(false,true);reads=radio.reads;auto checks=radio.availabilityChecks,starts=radio.starts;
+  assert(radioTransport.begin()==nullptr&&radioTransport.serviceReceive().result==Result::NONE);
+  radioTransport.transmitMessage();radioTransport.transmitControl(Type::MANUAL_SET,1);
   assert(radio.reads==reads&&radio.availabilityChecks==checks&&radio.starts==starts&&radio.tx.empty());++cases;
-  std::cout<<cases<<" direct transport cases passed (cached packets, endian decoding, all message lengths, rollback, role guards and independent playback/output)\n";
+  std::cout<<cases<<" direct transport cases passed (controls, all lengths, atomic commit, malformed fragments, rollover, cancellation, role guards and independent output)\n";
 }

@@ -137,8 +137,19 @@ RadioTransport: typed 32-byte frames, explicit little-endian serialization,
 bounded fragment arithmetic, zero padding, control validation and a portable
 table-free CRC-16/CCITT-FALSE. Host tests exercise the same CRC implementation
 intended for all target platforms; no AVR-specific library, lookup table or
-additional packet buffer is required. Step 4.3 will integrate the codec; the legacy radio
-protocol and all firmware behavior remain unchanged in 4.2.
+additional packet buffer is required. No transport behavior changed in 4.2.
+
+Step 4.3 (RadioTransport) integrates the codec on both devices. Keep master
+message sends synchronous, with a 10 ms delay between frames (no delay after
+END); abort on the first local TX failure, with no automatic retransmission.
+The slave services at most one frame per loop and uses a GPIOUtils OneShotEvent
+for the 1000 ms inactivity deadline. BEGIN stops the old output; only a complete,
+ordered, CRC-valid transaction commits the existing staging buffer. Local
+key takeover and explicit manual SET cancel reception. No EEPROM layout,
+jumper or serial changes. Phase 1 audit item 2 and Phase 3 audit item 4 are
+resolved in code, with physical verification pending. Both peers must be
+upgraded together; remote refresh and timeout remain for 4.4. Single-packet
+RF24 write latency and 10 ms pacing still require measurement on hardware.
 
 Optional FR-14 (nice to have): drive D7 HIGH during each existing successful-radio startup blink on D2 and LOW at its end. Retain the blocking startup pattern and leave normal signal outputs unchanged.
 

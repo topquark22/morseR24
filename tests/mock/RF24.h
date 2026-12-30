@@ -7,6 +7,7 @@
 #include <cassert>
 enum rf24_pa_dbm_e {RF24_PA_MIN, RF24_PA_LOW, RF24_PA_HIGH, RF24_PA_MAX};
 enum rf24_datarate_e {RF24_1MBPS};
+enum rf24_crclength_e {RF24_CRC_DISABLED, RF24_CRC_8, RF24_CRC_16};
 extern void (*radioWriteHook)();
 extern void (*radioAvailableHook)();
 class RF24;
@@ -20,6 +21,20 @@ public:
   uint64_t selectedAddress=0;
   bool listening=false;
   bool autoAck=true;
+  uint8_t addressWidth=0, payloadSize=0;
+  rf24_crclength_e crc=RF24_CRC_DISABLED;
+  bool dynamicPayloads=true, ackPayloads=true;
+  int rxFlushes=0, txFlushes=0;
+  void setAddressWidth(uint8_t width) { addressWidth=width; }
+  void setPayloadSize(uint8_t size) { payloadSize=size; }
+  void setCRCLength(rf24_crclength_e length) { crc=length; }
+  void disableDynamicPayloads() { dynamicPayloads=false; ackPayloads=false; }
+  void flush_rx() { ++rxFlushes; rx.clear(); }
+  void flush_tx() { ++txFlushes; }
+  void checkLink() {
+    assert(addressWidth==5&&payloadSize==32&&crc==RF24_CRC_16&&!dynamicPayloads&&!ackPayloads);
+    assert(rxFlushes==1&&txFlushes==1);
+  }
   int retryCount=15, ackSets=0, retrySets=0;
   void setAutoAck(bool enabled) { autoAck=enabled; ++ackSets; }
   void setRetries(uint8_t, uint8_t count) { retryCount=count; ++retrySets; }
@@ -31,8 +46,8 @@ public:
   bool setDataRate(rf24_datarate_e) { ++rates; return rateOK; }
   void setPALevel(rf24_pa_dbm_e power) { selectedPower=power; ++powerSets; }
   void setChannel(uint8_t ch) { selectedChannel=ch; ++channels; }
-  void openWritingPipe(uint64_t id) { selectedAddress=id; assert(ackSets==1&&retrySets==1&&!autoAck&&retryCount==0); ++pipes; }
-  void openReadingPipe(int, uint64_t id) { selectedAddress=id; assert(ackSets==1&&retrySets==1&&!autoAck&&retryCount==0); ++pipes; }
+  void openWritingPipe(uint64_t id) { selectedAddress=id; checkLink(); assert(ackSets==1&&retrySets==1&&!autoAck&&retryCount==0); ++pipes; }
+  void openReadingPipe(int, uint64_t id) { selectedAddress=id; checkLink(); assert(ackSets==1&&retrySets==1&&!autoAck&&retryCount==0); ++pipes; }
   void startListening() { listening=true; }
   void stopListening() { listening=false; }
   bool available() { ++availabilityChecks; if (radioAvailableHook) radioAvailableHook(); return !rx.empty(); }

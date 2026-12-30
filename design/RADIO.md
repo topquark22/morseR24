@@ -1,6 +1,6 @@
 # morseR24 v7 — Radio Protocol
 
-Status: agreed detailed design; isolated codec implemented in step 4.2, transport integration pending (timing parameters subject to hardware testing)
+Status: codec and transport integrated in steps 4.2–4.3; remote manual refresh/timeout pending in 4.4 (physical timing verification pending)
 Parent design: [V7.md](V7.md), especially sections 3, 6, 7 and 9.
 Related design: [PLAYBACK.md](PLAYBACK.md)
 Development branch: `v7`
@@ -23,7 +23,7 @@ The new packet format is incompatible with v6. Upgrade participating master and 
 
 ### 1.1 Baseline problems
 
-The existing firmware sends a one-byte token and 31 bytes of text or control data, waits 100 ms between text fragments and uses zero data/extra empty packets as termination. The slave clears its active message on the first packet and waits in a blocking receive loop. A lost chunk can result in an incorrectly committed truncated message; an unexpected token can halt the firmware. The transmitter ignores the return value of radio.write().
+The legacy firmware sent a one-byte token and 31 bytes of text or control data, waits 100 ms between text fragments and uses zero data/extra empty packets as termination. The slave clears its active message on the first packet and waits in a blocking receive loop. A lost chunk can result in an incorrectly committed truncated message; an unexpected token can halt the firmware. The transmitter ignores the return value of radio.write().
 
 Issue [#33](https://github.com/topquark22/morseR24/issues/33) reports a 120-character message truncated at the receiver to 92 characters. The three-payload RX FIFO and blocking playback/receive code are incompatible with reliable burst reception. Version 7 fixes both scheduling and framing so that incomplete messages are rejected rather than played, and must not merely increase the inter-packet sleep.
 
@@ -164,11 +164,11 @@ stateDiagram-v2
 
 ### 4.3 Sender and delivery policy
 
-The master starts a transaction on a completed new message, explicit blank-line clear, or ^ synchronization (after the master's full configured pause P for a nonempty message; immediately if empty). Local commit and playback do not depend on whether any slave is reachable. Calculate the checksum from the stable message; all fragments come from that buffer without copying the full message. Send one frame at a time using the cooperative link service. Use bounded pacing between frames to avoid filling the receiver FIFO, not a blocking delay.
+The master starts a transaction on a completed new message, explicit blank-line clear, or ^ synchronization (after the master's full configured pause P for a nonempty message; immediately if empty). Local commit and playback do not depend on whether any slave is reachable. Calculate the checksum from the stable message; all fragments come from that buffer without copying the full message. Send one frame at a time synchronously, with a 10 ms delay between completed frames, never after END. A maximum transaction has 11 frames and ten such delays.
 
-Send one complete transmission. Do not repeat the message or individual fragments automatically, wait for confirmation, solicit responses or roll back local data. If the radio reports a local TX failure or timeout, abort the transmission and report the error. Otherwise report transmission completed, delivery unconfirmed. A receiver that detects an incomplete active transaction pauses output without changing its stored message. A receiver that never recognizes the start of a transmission cannot detect the loss and may continue playing its previous message. The user can issue ^ again to resend the current text, beginning a fresh transaction.
+Send one complete transmission. Do not repeat the message or individual fragments automatically, wait for confirmation, solicit responses or roll back local data. If the radio reports a local TX failure or timeout, abort the transmission and report the error. Local TX completion does not confirm delivery. A receiver that detects an incomplete active transaction pauses output without changing its stored message. A receiver that never recognizes the start of a transmission cannot detect the loss and may continue playing its previous message. The user can issue ^ again to resend the current text, beginning a fresh transaction.
 
-The master must remain responsive throughout transmission. A manual takeover may cancel message sending immediately; if a slave has already committed, it retains that message and obeys the newer mode state. If it has not committed it discards the superseded staging. Do not wait for the message transmission to finish before transmitting manual OFF.
+The master deliberately completes or aborts the rare synchronous transmission before servicing additional commands or key events. The slave remains cooperative; a valid manual SET or local key takeover supersedes active reception.
 
 ## 5. Commands and manual control
 
@@ -194,7 +194,7 @@ Validate before applying or persisting the new value, then send the typed absolu
 
 Send each setting command once. If it is missed, the user may enter the same command again; no automatic retry or acknowledgment is needed. Each received valid setting command is independent and is applied even if identical to one already received. EEPROM.update() avoids writes to unchanged bytes; do not promise exactly-once application or suppress a repeated explicit command based on history.
 
-Serialize rare message/setting operations in the transmitter. A setting request can be queued/coalesced by field using bounded state while a message transfer completes; a newer message can supersede the earlier transfer. Local changes remain validated and effective; report any remote operation superseded or unable to be scheduled. No mandatory input delays or changes to command syntax. Manual transitions, especially OFF, always take priority over ordinary message or setting transmission.
+Serialize rare message/setting operations synchronously in the transmitter. There is no pending-operation queue and no command processing within a message transfer. Local changes remain validated and effective. Manual transitions apply at the next normal service opportunity.
 
 ### 5.3 Remote manual state and timeout
 
@@ -208,7 +208,7 @@ Slave behavior:
 - A persistent FAULT, local slave key takeover or accepted message BEGIN cancels old remote manual ownership and disarms its timeout. FAULT and BEGIN deassert the output; key takeover applies the local key level. On any failed active message update remain OFF. A slave reset initializes its output OFF, then may play the unchanged stored message normally; ON refresh alone does not re-enter manual mode.
 - Manual state is RAM-only; never save it to EEPROM. A master in deliberate local manual mode may hold its own logical signal until user action; the slave's remote ON is subject to the one-minute remote manual-control timeout. A sustained deliberate ON can continue as long as eligible ON updates arrive within the timeout.
 
-Off/stop, local key and the remote manual-control timeout have priority over an in-flight waveform or ordinary transmission. Maintain only the latest pending manual state: replace obsolete queued ON with OFF, never send a stale ON after a newer OFF. An already airborne frame cannot be recalled; send the current state next. Flush a stale hardware TX entry only when the radio is in a verified safe state; keep at most one radio payload in flight. If a slave is busy in the rare synchronous message save, playback is already stopped; a manual SET may be missed, particularly ON. A later valid OFF refresh or explicit SET ON recovers the corresponding manual state safely. No concurrency or unsafe automatic ON recovery is required.
+Off/stop, local key and the remote manual-control timeout have priority over an in-flight waveform at normal service opportunities; the master's rare synchronous message transmission is an explicit exception. If a pending manual state is needed for later refresh work, retain only the latest state and never send a stale ON after a newer OFF. An already airborne frame cannot be recalled. Flush a stale hardware TX entry only when the radio is in a verified safe state; keep at most one radio payload in flight. If a slave is busy in the rare synchronous message save, playback is already stopped; a manual SET may be missed, particularly ON. A later valid OFF refresh or explicit SET ON recovers the corresponding manual state safely. No concurrency or unsafe automatic ON recovery is required.
 
 Agreed local slave key policy: a local press or startup-held key enters latched LOCAL_KEY, cancels any active reception without committing, and disarms the remote manual-control timeout. Output follows the debounced local key. Leave the radio configured as a receiver; ignore all radio traffic in this mode without parsing, dispatching, logging or buffering it for later use. No reception, setting command, remote OFF/ON or diagnostic USB input exits LOCAL_KEY. Only physical reset can restore normal radio handling (provided the key is released at startup).
 
@@ -216,52 +216,56 @@ Agreed local slave key policy: a local press or startup-held key enters latched 
 
 ### 6.1 Radio service states
 
-The link driver is distinct from message assembly and mode policy. It owns the RF24 object, single 32-byte scratch frame and the hardware TX slot. All I/O occurs on the main loop through bounded services, without requiring the IRQ pin to be wired. The application owns stable message/staging buffers and events.
+The transport owns the RF24 object, one 32-byte scratch frame, assembly
+metadata and receive deadline. Application owns mode decisions; MessageStore
+owns the stable text and shared staging buffer. No IRQ wiring, radio role
+turnaround, pending TX queue or additional full message buffer.
 
 | Link state | Work |
 |------------|------|
 | DISABLED | No RF operations. |
-| RX (slave) | Remain in listening mode; drain a bounded RX packet budget, validate/dispatch each frame before reusing the scratch buffer. In LOCAL_KEY ignore all incoming traffic without servicing the receive FIFO or reconfiguring the receiver. |
-| TX_IDLE / TX_PREPARE (master) | Remain in transmit standby between frames. Before submitting exactly one frame, verify no in-flight TX and ready FIFO/status. |
-| TX_PENDING | Start once, then poll status on later passes. Never call a blocking retry/standby method. |
-| TX_COMPLETE | On TX_DS, distinguish local air transmission from delivery; advance to the next paced frame or idle. |
-| TX_FAILURE | On deadline, unexpected MAX_RT or FIFO/status error, abort the operation and report its local failure. If the radio remains functional, safely quiesce TX, flush stale TX as needed and return to idle for the next user command. If hardware failure is confirmed, enter FAULT. |
-| FAULT | Persistent fault (including confirmed missing/failed radio or genuinely invalid initialized EEPROM data); inhibit output, cancel all pending operations, report its cause once on the serial console and indicate the fault until physical reset. No further RF operations or automatic reinitialization. |
+| RX (slave) | Remain in listening mode; process at most one frame per main-loop pass. In LOCAL_KEY ignore all incoming traffic without servicing the receive FIFO. |
+| TX (master) | Send one frame with RF24 write(); return local success or failure, never delivery confirmation. Send an entire message synchronously with 10 ms inter-frame delays. |
+| TX_FAILURE | Abort the operation without retries. Stop TX, check chip connectivity and flush stale TX on functional hardware. A confirmed hardware fault enters FAULT. |
+| FAULT | Persistent fault; inhibit output and normal service, report the cause once and require physical reset. |
 
-The master configures the writing pipe and stays in transmit standby when idle; the slave configures its reading pipe and stays in receive mode. No role turnaround or reply state machine. No second in-flight TX payload, no dynamic queue and no SPI calls from a timer interrupt.
-
-The exact RF24 1.4.7 source at [tag v1.4.7](https://github.com/nRF24/RF24/tree/v1.4.7) provides `startWrite(const void*, uint8_t, bool)`, `whatHappened(bool&, bool&, bool&)`, `isFifo(bool, bool)`, `flush_tx()`, `startListening()` and `stopListening()`. In this version startWrite submits one payload and pulses CE, rather than waiting until delivery; its bool return reports whether TX_FULL was set at submission, not TX success. Use the normal payload command (multicast argument false) with automatic ACK disabled, avoiding dependence on dynamic-ACK support. Poll status centrally; whatHappened reads and clears status bits, so no competing subsystem may consume completion flags. Use radio.available() to drain actual RX FIFO contents even after RX_DR has been cleared. Verify the API behavior, CE pulse and status/FIFO semantics in the compiled minimum version. Short internal hardware settling calls in RF24 are distinct from application waits and must be measured.
-
-Do not use radio.write(), writeBlocking(), txStandBy() or any indefinite FIFO wait in a time-critical service. Do not flush RX as a normal response to a duplicate/invalid packet; it can discard unrelated valid data. Flush stale hardware state during initialization or recovery of a failed operation on otherwise functional hardware when justified, not while a live transaction owns it. Never use a TX failure as a reason to repeatedly initialize the radio. Check FIFO/IRQ state after timeout and before starting another send; use a bounded software timer even in no-ACK mode. In this mode TX_DS signifies transmission completion only, never receipt.
+RF24 1.4.7's default FAILURE_HANDLING bounds its write failure wait in
+library code (approximately 95 ms); measure actual normal and fault latency
+on hardware. Automatic ACKs/retries remain disabled. The prior proposal
+for a 20 ms polled TX completion deadline and startWrite()/whatHappened()
+state machine is not implemented in 4.3; reconsider only if time-critical
+manual refresh in 4.4 or hardware measurements justify it. Do not flush RX
+in response to invalid frames or duplicates, or reinitialize automatically
+on a failed send.
 
 ### 6.2 Main-loop order and physical limits
 
 - Observe time-critical expirations and valid manual OFF/key events before any new output assertion. Service playback due transitions frequently except during deliberately stopped updates.
-- Unless the slave is in LOCAL_KEY or FAULT, drain pending RX packets with a bounded budget (initially up to three, reflecting FIFO depth); dispatch mode/remote manual-control timeout events before allowing new playback or manual marks. Under bursts, return promptly to other work and continue draining on subsequent iterations.
-- Process a bounded amount of serial input and select the highest-priority pending radio operation; run at most one new TX submission/transition per service budget. Do not schedule obsolete ON or stale transaction fragments after cancellation.
-- Service asynchronous protocol deadlines/pacing, GPIOUtils periodic refresh, status and bounded diagnostic output. Use monotonic unsigned elapsed time and positive intervals; no delay() between frames.
+- Unless the slave is in LOCAL_KEY or FAULT, process at most one pending RX frame per service pass; dispatch mode/remote manual-control timeout events before allowing new playback or manual marks. Under bursts, return promptly to other work and continue draining on subsequent iterations.
+- Process a bounded amount of ordinary serial input; a deliberate message send is a synchronous exception to the normal service budget.
+- Service the cooperative receive deadline, status and bounded receive diagnostics; add periodic manual refresh in 4.4. The master intentionally uses delay(10) between message frames.
 - Rare synchronous EEPROM commit is the explicit exception. Validate entirely before committing, with playback stopped for message/timing changes when playing; manual timing changes retain manual ownership and signal subject to ordinary key, remote manual-control timeout and fault handling. If another command arrives during the save and is lost, the user can try again. Re-evaluate the remote manual-control timeout and faults after any synchronous save; no sender/receiver persistence coordination, EEPROM task queue or concurrency required.
 
-Use GPIOUtils `SoftWatchdog` for relevant active receive and remote manual-control timeouts and `PeriodicTimer` for manual refresh, or simple rollover-safe elapsed deadlines where the latter more clearly express protocol states. Initialize timers, reset/cancel on state changes, never kick on arbitrary traffic. Keep timeout semantics distinct: link transmission, receive inactivity, remote manual-control timeout and waveform pause are different timers.
+Use GPIOUtils `OneShotEvent` for receive inactivity; reserve the proposed `SoftWatchdog` and `PeriodicTimer` for remote manual timeout and refresh in 4.4. Initialize timers, reset/cancel on state changes, never kick on arbitrary traffic. Keep timeout semantics distinct: link transmission, receive inactivity, remote manual-control timeout and waveform pause are different timers.
 
 ### 6.3 Initial timing parameters (not measured)
 
 | Parameter | Proposed starting value |
 |-----------|-------------------------|
 | Normal radio-service interval | Target ≤ 2 ms (parent architecture); measure actual worst case |
-| Frame TX completion deadline | 20 ms after admission |
-| Inter-frame start spacing in a message | 10 ms, subject to completion and FIFO readiness |
+| Frame TX completion deadline | RF24 write() library behavior; proposed 20 ms polled deadline deferred |
+| Inter-frame delay in a message | 10 ms after each completed frame except END |
 | Manual refresh interval | 100 ms (agreed starting value) |
 | Remote manual-control timeout | 60,000 ms (one minute, agreed) |
 | Receive inactivity timeout | 1000 ms since BEGIN or last newly accepted fragment |
 
 The one-minute remote manual-control timeout is an agreed requirement. The 100 ms manual refresh and normal radio-service target of at most 2 ms are agreed starting values for hardware testing; other timing values are proposed starting values. These are not demonstrated bounds. A maximum transmission has BEGIN, nine DATA frames and END (11 frames). Normal 10 ms pacing is not proof against every stall, so completeness/CRC and FIFO service are also required. The slave's synchronous save occurs after the final frame; no sender wait for persistence is required. A lost or missing packet must not cause continuous blocking. A failed transmission on functional hardware is retried only on a new user command. A confirmed hardware failure requires physical attention and reset.
 
-Manual preemption is independent of frame pacing. If a frame is already in flight, bound its completion/abort time; a newer manual OFF may wait for that short hardware operation but not the entire message.
+Master manual input is serviced after a synchronous message send. Slave key and explicit manual SET preempt assembly without waiting for END.
 
 ## 7. RAM, reliability and diagnostics
 
-Use one active text buffer and one shared staging/editor buffer; no separate full TX copy, received packet array or pulse list. The expected metadata for an active assembly, next fragment index, cursors and timers are small fixed-size state. The master needs only one operation being transmitted plus coalescible pending absolute settings/manual state. The slave has one assembly and no history of completed radio operations. The single 32-byte scratch frame can be reused after RF24 has copied its bytes and after receive dispatch, provided no deferred consumer retains a pointer into it.
+Use one active text buffer and one shared staging/editor buffer; no separate full TX copy, received packet array or pulse list. The expected metadata for an active assembly, next fragment index, cursors and timers are small fixed-size state. The master needs only the synchronous operation being transmitted. The slave has one assembly and no history of completed radio operations. The single 32-byte scratch frame can be reused after RF24 has copied its bytes and after receive dispatch, provided no deferred consumer retains a pointer into it.
 
 Do not store any protocol state in EEPROM. Keep existing settings and message offsets byte-for-byte compatible. A synchronous commit may fail to be atomic under power loss with the legacy format; no new persistent journal, checksum, receiver ID or counter is introduced. No incomplete/invalid transaction may start a persistent write.
 

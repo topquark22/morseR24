@@ -35,6 +35,7 @@ static void field(int offset,uint32_t value) {
   for(int i=0;i<4;i++) EEPROM.data[offset+i]=(value>>(8*i))&255;
 }
 static void fixture(Role role,bool follower,bool nonempty=true) {
+  radioTransport.cancelReceive();
   pinInputs.fill(HIGH);manualControl.begin();
   application=Application();serialConsole=SerialConsole();
   selectConfiguration(role!=Role::STANDALONE,role!=Role::SLAVE);
@@ -84,7 +85,7 @@ static void checkKeySequence(Role role,bool follower,std::vector<int> sequence) 
   if(role==Role::MASTER) {
     assert(radio.tx.size()==changes.size());
     for(size_t i=0;i<changes.size();i++) {
-      auto packet=radio.tx[i]; assert(packet[0]==RadioTransport::TOKEN_MANUAL&&packet[1]==0&&packet[2]==0&&packet[3]==0&&packet[4]==changes[i]);
+      auto packet=radio.tx[i]; assert(packetType(packet)==Type::MANUAL_SET&&controlValue(packet)==changes[i]);
     }
   } else assert(radio.tx.empty());
   size_t writes=0;
@@ -108,7 +109,7 @@ static void rejectBounce() {
   pinInputs[C::PIN_BUTTON_]=HIGH;application.service();checkLevel(LOW);
   mockMillis+=2;pinInputs[C::PIN_BUTTON_]=LOW;application.service();checkLevel(LOW);
   mockMillis+=6;application.service();checkLevel(LOW);
-  assert(radio.tx.size()==1&&radio.tx[0][4]==1);
+  assert(radio.tx.size()==1&&controlValue(radio.tx[0])==1);
   assert(Serial.rx.empty()&&EEPROM.updates.empty());
   ++nCases;
 }
@@ -129,15 +130,14 @@ static void checkCommands(Role role) {
   assert(EEPROM.data==before&&EEPROM.updates.empty());
   if(role==Role::MASTER) {
     assert(radio.tx.size()==3);
-    for(int i=0;i<3;i++) assert(radio.tx[i][0]==RadioTransport::TOKEN_MANUAL&&radio.tx[i][4]==(i<2));
+    for(int i=0;i<3;i++) assert(packetType(radio.tx[i])==Type::MANUAL_SET&&controlValue(radio.tx[i])==(i<2));
   } else assert(radio.tx.empty());
   radio.tx.clear(); command("^");
   assert(playbackEngine.enabled()&&!outputController.logicalSignal());
   assert(radio.tx.empty()&&playbackEngine.state()==PlaybackEngine::State::MESSAGE_PAUSE);
   mockMillis+=messageStore.pauseDuration();application.service();
   if(role==Role::MASTER) {
-    assert(radio.tx.size()==2);
-    for(auto p:radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE);
+    assert(radio.tx==messagePackets("E"));
   }else assert(radio.tx.empty());
   ++nCases;
 }
@@ -145,8 +145,7 @@ static void remote() {
   fixture(Role::SLAVE,true); auto before=EEPROM.data;
   for(unsigned v:{1U,1U,2U,256U,0U}) {
     auto old=outputController.logicalSignal();
-    Packet p{};p[0]=RadioTransport::TOKEN_MANUAL;
-    p[3]=(v>>8)&255; p[4]=v&255; radio.rx.push_back(p);
+    radio.rx.push_back(radioControl(Type::MANUAL_SET,v));
     application.service();
     assert(radio.tx.empty()&&radio.rx.empty()&&!playbackEngine.enabled());
     assert(outputController.logicalSignal()==(v<=1?bool(v):old));
@@ -183,9 +182,9 @@ static void editorWhileKeying(Role role,int initialLevel,int finalLevel) {
   assert(editorChecks==20&&!application.localKeyActive()&&Serial.rx.empty());
   assert(outputController.logicalSignal()&&playbackEngine.enabled()&&playbackEngine.state()==PlaybackEngine::State::MARK);
   assert(messageStore.messageLength()==1&&messageStore.message()[0]=='A');
-  assert(radio.tx.size()==(role==Role::MASTER?2:0));
-  for(auto p:radio.tx)assert(p[0]==RadioTransport::TOKEN_MESSAGE);
-  assert(delays==(role==Role::MASTER?std::vector<uint32_t>{100}:std::vector<uint32_t>{}));
+  assert(radio.tx.size()==(role==Role::MASTER?3:0));
+  if(role==Role::MASTER) assert(radio.tx==messagePackets("A"));
+  assert(delays==(role==Role::MASTER?std::vector<uint32_t>{10,10}:std::vector<uint32_t>{}));
   mockMillis+=10;application.service();assert(!application.localKeyActive());
   delays.clear();radio.tx.clear();
   key(HIGH);assert(!application.localKeyActive());
@@ -219,18 +218,56 @@ static void keyTakeover() {
     key(HIGH);checkLevel(HIGH);
     auto before=EEPROM.data;
     auto avail=radio.availabilityChecks,reads=radio.reads;
-    for(int token:{RadioTransport::TOKEN_MESSAGE,RadioTransport::TOKEN_MANUAL,
-                  RadioTransport::TOKEN_SPEED,RadioTransport::TOKEN_PAUSE,
-                  RadioTransport::TOKEN_FOLLOWER,99}) {
-      Packet p{};p[0]=token;p[4]=1;radio.rx.push_back(p);
+    for(Type token:{Type::BEGIN,Type::DATA,Type::END,Type::MANUAL_SET,
+                  Type::MANUAL_REFRESH,Type::SPEED,Type::PAUSE,Type::FOLLOWER,static_cast<Type>(99)}) {
+      radio.rx.push_back(radioControl(token,1));
     }
     Serial.rx={'^','0','\n'};
     mockMillis+=10000;application.service();checkLevel(HIGH);
     assert(application.localKeyActive()&&!playbackEngine.enabled());
-    assert(radio.rx.size()==6&&radio.availabilityChecks==avail&&radio.reads==reads);
+    assert(radio.rx.size()==9&&radio.availabilityChecks==avail&&radio.reads==reads);
     assert(Serial.rx.size()==3&&radio.tx.empty()&&EEPROM.data==before);
     key(LOW);checkLevel(LOW);
-    assert(radio.rx.size()==6&&Serial.rx.size()==3);
+    assert(radio.rx.size()==9&&Serial.rx.size()==3);
+    ++nCases;
+  }
+}
+static void receivePriority() {
+  fixture(Role::SLAVE,true);
+  auto frames=messagePackets("NEW");
+  const auto old=EEPROM.data;
+  radio.rx.push_back(frames[0]);application.service();
+  radio.rx.push_back(frames[1]);application.service();
+  assert(messageStore.stagedLength()==3&&!outputController.logicalSignal()&&!playbackEngine.enabled());
+  // A held fragment must not delay local key takeover, even with END queued.
+  pinInputs[C::PIN_BUTTON_]=LOW;application.service();mockMillis+=5;
+  radio.rx.push_back(frames.back());auto reads=radio.reads;
+  application.service();
+  assert(application.localKeyActive()&&outputController.logicalSignal()&&radio.reads==reads);
+  assert(messageStore.stagedLength()==0&&EEPROM.data==old&&EEPROM.updates.empty());
+  assert(radio.rx.size()==1&&delays.empty());
+  key(HIGH);mockMillis+=1000;application.service();
+  assert(application.localKeyActive()&&!outputController.logicalSignal()&&radio.rx.size()==1);
+  ++nCases;
+
+  fixture(Role::SLAVE,false);
+  radio.rx.push_back(frames[0]);application.service();
+  radio.rx.push_back(frames[1]);application.service();
+  for(auto p:{radioControl(Type::SPEED,150),radioControl(Type::PAUSE,2000),radioControl(Type::FOLLOWER,1),radioControl(Type::MANUAL_REFRESH,1)}) {
+    radio.rx.push_back(p);application.service();
+    assert(!playbackEngine.enabled()&&!outputController.logicalSignal()&&messageStore.stagedLength()==3);
+  }
+  assert(messageStore.dotDuration()==150&&messageStore.pauseDuration()==2000&&messageStore.followerEnabled());
+  radio.rx.push_back(frames.back());application.service();
+  assert(messageStore.messageLength()==3&&std::memcmp(messageStore.message(),"NEW",3)==0&&playbackEngine.enabled());
+  assert(delays.empty()&&radio.tx.empty());++nCases;
+
+  for(bool on:{false,true}) {
+    fixture(Role::SLAVE,false);const auto prior=EEPROM.data;
+    radio.rx.push_back(frames[0]);radio.rx.push_back(frames[1]);radio.rx.push_back(radioControl(Type::MANUAL_SET,on));radio.rx.push_back(frames.back());
+    for(unsigned i=0;i<4;i++) application.service();
+    assert(messageStore.stagedLength()==0&&EEPROM.data==prior&&EEPROM.updates.empty());
+    assert(!playbackEngine.enabled()&&outputController.logicalSignal()==on&&delays.empty()&&radio.tx.empty());
     ++nCases;
   }
 }
@@ -247,8 +284,8 @@ static void commandPriority(Role role) {
     if(action=="^1") assert(outputController.logicalSignal());
     if(action=="^") assert(playbackEngine.state()==PlaybackEngine::State::MESSAGE_PAUSE&&radio.tx.empty());
     else if(role==Role::MASTER) {
-      if(action=="^0"||action=="^1") assert(radio.tx.size()==1&&radio.tx[0][0]==RadioTransport::TOKEN_MANUAL);
-      else for(auto p:radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE);
+      if(action=="^0"||action=="^1") assert(radio.tx.size()==1&&packetType(radio.tx[0])==Type::MANUAL_SET);
+      else assert(radio.tx==messagePackets(action.empty()?"":"A"));
     }
     key(HIGH);key(LOW);assert(application.localKeyActive()&&!playbackEngine.enabled());
     ++nCases;
@@ -263,15 +300,16 @@ static void commandPriority(Role role) {
   key(HIGH);key(LOW);key(HIGH);
   mockMillis+=messageStore.pauseDuration();application.service();
   assert(application.localKeyActive()&&!outputController.logicalSignal());
-  for(auto p:radio.tx) assert(p[0]==RadioTransport::TOKEN_MANUAL);
+  for(auto p:radio.tx) assert(packetType(p)==Type::MANUAL_SET);
   ++nCases;
   fixture(role,true,false);
   key(LOW);radio.tx.clear();
   command("^");
   assert(!application.localKeyActive()&&playbackEngine.state()==PlaybackEngine::State::IDLE);
-  checkLevel(HIGH);
-  assert(radio.tx.size()==(role==Role::MASTER?1:0));
-  for(auto p:radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE);
+  assert(delays==(role==Role::MASTER?std::vector<uint32_t>{10}:std::vector<uint32_t>{}));
+  delays.clear();checkLevel(HIGH);
+  assert(radio.tx.size()==(role==Role::MASTER?2:0));
+  if(role==Role::MASTER) assert(radio.tx==messagePackets(""));
   mockMillis+=10;application.service();assert(!application.localKeyActive());
   ++nCases;
   // An invalid command completed on the same iteration must not suppress the key.
@@ -326,7 +364,7 @@ int main() {
       checkKeySequence(role,follower,seq);
     }
   }
-  rejectBounce();checkCommands(Role::MASTER);checkCommands(Role::STANDALONE);remote();keyTakeover();
+  rejectBounce();checkCommands(Role::MASTER);checkCommands(Role::STANDALONE);remote();keyTakeover();receivePriority();
   for(Role role:{Role::MASTER,Role::STANDALONE}) {
     for(int initial:{LOW,HIGH}) for(int final:{LOW,HIGH}) editorWhileKeying(role,initial,final);
     commandPriority(role);settingsWhileKeying(role);

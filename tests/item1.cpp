@@ -83,7 +83,7 @@ int main() {
       assert(messageStore.messageLength()==0 && playbackEngine.enabled() && EEPROM.data[0]==0 && !EEPROM.updates.empty());
       off();
       assert(master ? !radio.tx.empty() : radio.tx.empty());
-      for (const auto& p : radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE && p[1]==0);
+      if(master) assert(radio.tx==messagePackets(""));
       loop(); off();
     });
     separate([=]{
@@ -95,8 +95,8 @@ int main() {
       assert(editorChecked && messageStore.messageLength()==3 && playbackEngine.enabled());
       assert(std::memcmp(messageStore.message(),"NEW",4)==0 && EEPROM.data[0]=='N' && EEPROM.data[3]==0);
       assert(playbackEngine.state()==PlaybackEngine::State::MARK && outputController.logicalSignal());
-      assert(master ? radio.tx.size()==2 : radio.tx.empty());
-      for (const auto& p : radio.tx) assert(p[0]==RadioTransport::TOKEN_MESSAGE);
+      assert(master ? radio.tx.size()==3 : radio.tx.empty());
+      if(master) assert(radio.tx==messagePackets("NEW"));
       bool played=false;
       for (auto e : gpioEvents) if (e==std::make_tuple('D',int(Configuration::PIN_OUT_),LOW)) played=true;
       assert(played);

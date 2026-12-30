@@ -46,21 +46,22 @@ static void testEndToEnd() {
     stage(expected);
     radioTransport.transmitMessage();
     auto packets=radio.tx;
-    const size_t dataPackets=(n+30)/31;
-    assert(packets.size()==dataPackets+1);
-    unsigned empty=0;
-    for(size_t i=0;i<packets.size();i++) {
-      auto p=packets[i];
-      assert(p[0]==RT::TOKEN_MESSAGE);
-      if(p[1]==0) {++empty;assert(i==packets.size()-1);}
-    }
-    assert(empty==1);
+    assert(packets==messagePackets(expected));
+    assert(delays==std::vector<uint32_t>(packets.size()-1,10));
     fixture(false);
-    for(auto p:packets) radio.rx.push_back(p);
-    application.service();
+    auto old=EEPROM.data;
+    for(size_t i=0;i<packets.size();i++) {
+      radio.rx.push_back(packets[i]);
+      application.service();
+      if(i+1<packets.size()) {
+        assert(EEPROM.data==old&&EEPROM.updates.empty());
+        assert(!playbackEngine.enabled()&&!outputController.logicalSignal());
+      }
+    }
+    assert(delays.empty());
     assert(messageStore.messageLength()==n);
     assert(std::memcmp(messageStore.message(),expected.data(),n)==0);
-    assert(radio.rx.empty()&&!radioTransport.available());
+    assert(radio.rx.empty());
     auto prior=EEPROM.data;
     EEPROM.clearLog();
     application.service();
@@ -68,7 +69,7 @@ static void testEndToEnd() {
     assert(messageStore.messageLength()==n&&EEPROM.data==prior&&EEPROM.updates.empty());
     assert(std::memcmp(messageStore.message(),expected.data(),n)==0);
   }
-  std::cout<<"All 241 message lengths: exactly one empty terminator, successful reception and stable EEPROM after subsequent playback, including explicit clear\n";
+  std::cout<<"All 241 message lengths: indexed fragments, verified END, atomic reception and stable EEPROM after subsequent playback, including explicit clear\n";
 }
 
 int main() {

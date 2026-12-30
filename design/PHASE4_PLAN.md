@@ -1,6 +1,6 @@
 # Phase 4 — Integration and verification: detailed implementation proposals
 
-Status: steps 4.1 and 4.2 implemented; subsequent steps remain proposals for review.
+Status: steps 4.1–4.3 implemented; subsequent steps remain proposals for review.
 
 Baseline: `PHASE3`, commit `9e50e06` on `v7`. Preserve the tag and `main`.
 The detailed requirements and architecture remain in [V7.md](V7.md),
@@ -43,7 +43,7 @@ Preserve throughout:
 - Do not refactor code merely to remove a delay(). Preserve ordinary waveform
   and key responsiveness; test explicit exceptions separately.
 
-### Transmitter scheduling decision to confirm before step 4.3
+### Transmitter scheduling decision (agreed for step 4.3)
 
 The earlier RADIO.md sections 4.3 and 6 propose asynchronous RF24 submission,
 cooperative inter-frame pacing and manual preemption between frames.
@@ -51,14 +51,12 @@ The subsequent Phase 3 decision explicitly retained synchronous
 whole-message transmission: explicit message sends are rare and the old
 master waveform need not continue during them.
 
-Proposed Phase 4 baseline: keep whole-message sending synchronous and
-bounded, while making the slave receiver cooperative. Do not promise that
-serial/key service can interrupt an entire synchronous send. In particular,
-the older requirement that manual OFF preempt between outgoing frames
-cannot be met by such a sender. Confirm the scope of this exception before
-implementing 4.3. If preemption between frames is required, use the small
-one-frame-at-a-time paced sender described in RADIO.md instead of adding
-a general job queue or attempting to poll input from a blocking send.
+Agreed: keep whole-message sending synchronous with a 10 ms delay between
+frames, while making the slave receiver cooperative. Serial/key input does
+not preempt a synchronous send; the previous requirement for master manual
+OFF to preempt between outgoing message frames is superseded by this
+explicit exception. No asynchronous sender, job queue or polling input
+from inside a blocking send is needed.
 
 Single control-frame TX is a separate question (Phase 3 audit item 5).
 Manual refresh introduces regular traffic, unlike occasional explicit
@@ -352,19 +350,18 @@ P for a nonempty message (immediately if empty). No setting transmission
 as a side effect of synchronization. Slave starts on successful commit
 without a second pause.
 
-Subject to the scheduling decision in section 1, use the existing synchronous
+As agreed in section 1, use the existing synchronous
 message-send call for the rare deliberate transfer. Stop the master waveform
 when required by the mode action; start local playback independently of
 transmission success when the action is complete. Do not sample commands or
 key events from inside the transfer. Use one bounded radio operation per
-frame and retain explicit inter-frame pacing. Initially use the agreed
-10 ms proposed spacing if approved (existing legacy spacing is 100 ms);
+frame and retain explicit inter-frame pacing. Use the agreed
+10 ms delay between packets (the legacy delay was 100 ms);
 measure real receiver FIFO service before tuning. There is no need to
 maintain the old waveform during the transfer. Stop on the first local TX
 failure, do not send remaining fragments/END, log the local failure and allow
 a deliberate resend. Master-side local commit remains valid regardless of
-delivery. If preemptible TX is approved instead, retain only a small next-frame
-cursor, length/CRC and timer; a replacement action cancels obsolete work.
+delivery.
 
 Keep occasional setting and MANUAL_SET transmission one-shot, typed and
 validated in the existing action path. Introduce the new packet type
@@ -376,17 +373,15 @@ packet queue. Never let an obsolete manual ON be sent after a newer OFF.
 ### 5.3 Slave message reception
 
 Replace the inner receiveMessage() waiting loop with bounded normal service:
-read/process an available frame and return, optionally draining up to three
-frames per pass (initial budget matches the FIFO depth). Observe local key,
+read/process at most one available frame per main-loop pass and return. Observe local key,
 fault and timeout priority before admitting more frames or starting output.
 Re-use the scratch frame immediately after consuming its fields; no saved
 pointer into it. No wait for a following packet.
 
 Transport owns only assembly metadata and receive inactivity timer:
-expected total length, expected CRC, next fragment index and active flag
+expected total length, expected CRC, running CRC and next fragment index
 (the staged length is already known to MessageStore). Use GPIOUtils
-SoftWatchdog with the active flag or a OneShotEvent/rollover-safe elapsed
-deadline if clearer; initialize/restart for valid BEGIN or newly accepted
+OneShotEvent as both active-transaction state and inactivity deadline; initialize/restart for valid BEGIN or newly accepted
 expected DATA only. Begin with the existing specified 1000 ms inactivity
 timeout. An elapsed timer must not be kicked by duplicate, rejected or
 unrelated packets. On expiry, abort staging and notify Application; service
@@ -420,9 +415,9 @@ clear the message. A subsequent valid BEGIN/END transaction or explicit
 eligible mode action can recover without a reboot. Timers and assembly
 metadata are volatile only.
 
-Confirm at step review how malformed DATA/END recognized as belonging to
-an active transaction versus unrelated invalid traffic are classified;
-enforce the existing frame/header validation and failure policy. Do not
+Recognized malformed DATA/END abort an active assembly; malformed BEGIN,
+unknown headers and invalid controls do not change active assembly. Enforce
+the existing frame/header validation and failure policy. Do not
 invent identity/session fields to disambiguate independent transactions.
 Validate settings independently of assembly unless a documented mode action
 supersedes it; invalid standalone controls must not interrupt normal playback
@@ -710,10 +705,9 @@ status, but cannot declare the actual radio system fully verified.
   lockout flag or redesign of the console/editor.
 - 4.2: codec interface/name, CRC integration and test vectors. No change
   to the agreed wire format.
-- 4.3: retain rare synchronous whole-message sending versus preemptible
-  paced frames (section 1), initial pacing value, bounded RX dispatch and
-  malformed active-frame classification. No change to EEPROM or serial
-  grammar.
+- 4.3: agreed and implemented: synchronous message sending with 10 ms
+  between packets, one-frame-per-pass RX dispatch, and malformed active
+  DATA/END abort policy. No change to EEPROM or serial grammar.
 - 4.4: refresh/timeout integration and safe handling of an OFF refresh
   during active message assembly, plus TX path if needed for frequent
   manual refresh. No unverified driver rewrite or automated retransmission.
@@ -721,5 +715,5 @@ status, but cannot declare the actual radio system fully verified.
 - 4.6–4.7: evidence and disposition for remaining audit items and any
   hardware-dependent decisions.
 
-This plan is a proposal, not implementation, verification evidence or release
-authorization. The next step for detailed review and approval is 4.1.
+Steps 4.1–4.3 are implemented; the remaining steps are proposals, not
+release authorization. The next step for detailed review and approval is 4.4.

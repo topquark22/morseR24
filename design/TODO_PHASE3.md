@@ -18,7 +18,7 @@ fixed-at-reset jumper configuration and one-way radio operation.
 | 1 | One-second communication-error indication | Implemented with GPIOUtils OneShotEvent in `0f056a8`; physical verification pending (Phase 1 item 5 below). |
 | 2 | Periodic A7 sampling and live PWM adjustment | Won't fix (unnecessary). Reverted in `1399d79`; retain sampling on each ON assertion and hold duty during a sustained ON. |
 | 3 | Unnecessary idle-playback gating | Implemented in `e61def9`; host regressions passed. Physical service-latency verification pending. |
-| 4 | Blocking legacy message reception | Deferred to Phase 4 with the replacement radio protocol. |
+| 4 | Blocking legacy message reception | Implemented in step 4.3; physical verification pending. |
 | 5 | Single-packet RF24 write latency | Hardware verification pending; no software change proposed unless measurements justify it. |
 | 6 | Documentation reconciliation | Completed in the updates to IMPLEMENTATION.md and LONG_PASTA.md accompanying the audit fixes. |
 
@@ -31,7 +31,7 @@ Do not convert an operation to non-blocking merely to eliminate delay().
 
 ### Phase 1 item 2 — Late legacy message terminator (High)
 
-- [ ] Resolve the ambiguous termination of legacy radio message transactions
+- [x] Resolve the ambiguous termination of legacy radio message transactions
   through the agreed BEGIN/DATA/END protocol and whole-message CRC.
 - Reproduction: a partial message times out; the slave restores its previous
   committed message and pauses output. A delayed empty termination packet
@@ -47,7 +47,7 @@ Do not convert an operation to non-blocking merely to eliminate delay().
 
 ### Phase 3 item 4 — Blocking legacy message reception
 
-- [ ] Replace the legacy blocking receive assembly in step 4 radio integration,
+- [x] Replace the legacy blocking receive assembly in step 4 radio integration,
   together with the new protocol; do not retrofit a temporary state machine
   for the legacy packet format.
 - Reproduction: after a message fragment arrives, receiveMessage() waits in
@@ -65,7 +65,8 @@ Do not convert an operation to non-blocking merely to eliminate delay().
   message, with deliberate empty-message handling as specified in RADIO.md.
 - Verification: exercise missing, delayed, malformed and replaced fragments,
   deadline expiry/rollover, local key takeover, status servicing and reception
-  of a complete message. Verify the new protocol on both physical devices.
+  of a complete message. Host tests cover these paths; verify the new protocol
+  on both physical devices.
 - Design: [RADIO.md](RADIO.md), [PLAYBACK.md](PLAYBACK.md),
   [LONG_PASTA.md](LONG_PASTA.md), LP-06, LP-10 and LP-11.
 

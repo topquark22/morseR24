@@ -17,6 +17,27 @@
 
 Application application;
 
+using Type = RadioProtocol::FrameType;
+using Result = RadioTransport::ReceiveResult;
+
+static void checkTransmission(RadioTransport::TxResult result) {
+  if (result == RadioTransport::TxResult::HARDWARE_FAULT) {
+    application.enterFault(F("Radio not connected"));
+  }
+}
+
+static void radioDiagnostic(const __FlashStringHelper* message) {
+  // All receive diagnostics here fit within this amount of UART space.
+  if (serialConsole.canWrite(48)) {
+    serialConsole.println(message);
+  }
+}
+
+static void radioError(const __FlashStringHelper* message) {
+  radioDiagnostic(message);
+  outputController.setErrorIndicator(true);
+}
+
 void Application::begin() {
 
   serialConsole.begin();
@@ -124,7 +145,9 @@ void Application::enterFault(const __FlashStringHelper* cause, bool blink) {
 */
 bool Application::setSpeed(uint32_t t_dot_ms, Source source) {
   if (!MessageStore::isValidTimingChange(t_dot_ms, messageStore.pauseDuration())) {
-    serialConsole.println(F("Invalid speed"));
+    if (source == Source::SERIAL_INPUT || serialConsole.canWrite(48)) {
+      serialConsole.println(F("Invalid speed"));
+    }
     return false;
   }
   const bool restart = playbackEngine.enabled() && mode_ == Mode::PLAYBACK;
@@ -135,9 +158,9 @@ bool Application::setSpeed(uint32_t t_dot_ms, Source source) {
   serialConsole.print(F("-- speed set to "));
   serialConsole.println(messageStore.dotDuration());
   if (source == Source::SERIAL_INPUT) {
-    radioTransport.transmitInteger(RadioTransport::TOKEN_SPEED, messageStore.dotDuration());
+    checkTransmission(radioTransport.transmitControl(Type::SPEED, messageStore.dotDuration()));
   }
-  if (restart) {
+  if (restart && !outputController.faultActive()) {
     playbackEngine.restartAfterPause();
   }
   return true;
@@ -145,7 +168,9 @@ bool Application::setSpeed(uint32_t t_dot_ms, Source source) {
 
 bool Application::setPause(uint32_t t_pause_ms, Source source) {
   if (!MessageStore::isValidTimingChange(messageStore.dotDuration(), t_pause_ms)) {
-    serialConsole.println(F("Invalid pause"));
+    if (source == Source::SERIAL_INPUT || serialConsole.canWrite(48)) {
+      serialConsole.println(F("Invalid pause"));
+    }
     return false;
   }
   const bool restart = playbackEngine.enabled() && mode_ == Mode::PLAYBACK;
@@ -156,9 +181,9 @@ bool Application::setPause(uint32_t t_pause_ms, Source source) {
   serialConsole.print(F("-- pause set to "));
   serialConsole.println(messageStore.pauseDuration());
   if (source == Source::SERIAL_INPUT) {
-    radioTransport.transmitInteger(RadioTransport::TOKEN_PAUSE, messageStore.pauseDuration());
+    checkTransmission(radioTransport.transmitControl(Type::PAUSE, messageStore.pauseDuration()));
   }
-  if (restart) {
+  if (restart && !outputController.faultActive()) {
     playbackEngine.restartAfterPause();
   }
   return true;
@@ -180,7 +205,7 @@ bool Application::setFollow(uint32_t follow, Source source) {
     return false;
   }
   if (source == Source::SERIAL_INPUT) {
-    radioTransport.transmitInteger(RadioTransport::TOKEN_FOLLOWER, follow);
+    checkTransmission(radioTransport.transmitControl(Type::FOLLOWER, follow));
   }
   return true;
 }
@@ -189,6 +214,9 @@ void Application::setMode(Mode mode) {
   if (localKeyActive() && mode != Mode::LOCAL_KEY) {
     serialConsole.println(F("Exiting manual mode"));
   }
+  if (mode_ == Mode::RECEIVING && mode != Mode::RECEIVING) {
+    radioTransport.cancelReceive();
+  }
   mode_ = mode;
   syncAfterPause_ = false;
   playbackEngine.setEnabled(mode == Mode::PLAYBACK);
@@ -196,7 +224,7 @@ void Application::setMode(Mode mode) {
 
 void Application::publishMessage() {
   setMode(Mode::PLAYBACK);
-  radioTransport.transmitMessage();
+  checkTransmission(radioTransport.transmitMessage());
 }
 
 void Application::resumeMessage() {
@@ -206,7 +234,7 @@ void Application::resumeMessage() {
   playbackEngine.restartAfterPause();
   syncAfterPause_ = messageStore.messageLength() > 0;
   if (!syncAfterPause_) {
-    radioTransport.transmitMessage();
+    checkTransmission(radioTransport.transmitMessage());
   }
 }
 
@@ -240,7 +268,7 @@ void Application::setManualOutput(bool value) {
 void Application::setManualKeyState(bool value) {
   manualControl.setState(value);
   if (configuration.transmitMode()) {
-    radioTransport.transmitInteger(RadioTransport::TOKEN_MANUAL, value);
+    checkTransmission(radioTransport.transmitControl(Type::MANUAL_SET, value));
   }
 }
 
@@ -265,68 +293,66 @@ void Application::serviceLocalKey() {
 void Application::serviceTransmitter() {
   // An accepted serial mode change wins over a simultaneous key event.
   const bool modeChanged = serialConsole.available() && serialConsole.processInput();
+  if (outputController.faultActive()) {
+    return;
+  }
   if (!modeChanged) {
     serviceLocalKey();
   }
   if (playbackEngine.service() && syncAfterPause_) {
     syncAfterPause_ = false;
-    radioTransport.transmitMessage();
+    checkTransmission(radioTransport.transmitMessage());
   }
 }
 
 void Application::serviceReceiver() {
-  if (radioTransport.available()) {
-    dispatchRadioPacket();
+  const RadioTransport::ReceiveEvent event = radioTransport.serviceReceive();
+  switch (event.result) {
+    case Result::MESSAGE_STARTED:
+      setMode(Mode::RECEIVING);
+      outputController.setOutput(false);
+      radioDiagnostic(F("-- Receiving message"));
+      break;
+    case Result::MESSAGE_COMMITTED:
+      setMode(Mode::PLAYBACK);
+      break;
+    case Result::MESSAGE_TIMEOUT:
+      setMode(Mode::PAUSED);
+      radioError(F("Partial message timeout error"));
+      break;
+    case Result::MESSAGE_FAILED:
+      setMode(Mode::PAUSED);
+      radioError(F("Invalid received message"));
+      break;
+    case Result::INVALID_PACKET:
+      radioError(F("Invalid packet received"));
+      break;
+    case Result::CONTROL:
+      switch (event.type) {
+        case Type::MANUAL_SET:
+          setMode(Mode::REMOTE_MANUAL);
+          manualControl.setState(event.value);
+          break;
+        case Type::SPEED:
+          if (!setSpeed(event.value, Source::RADIO_PACKET)) {
+            outputController.setErrorIndicator(true);
+          }
+          break;
+        case Type::PAUSE:
+          if (!setPause(event.value, Source::RADIO_PACKET)) {
+            outputController.setErrorIndicator(true);
+          }
+          break;
+        case Type::FOLLOWER:
+          setFollow(event.value, Source::RADIO_PACKET);
+          break;
+        default:
+          // MANUAL_REFRESH is deliberately not acted on until step 4.4.
+          break;
+      }
+      break;
+    case Result::NONE:
+      break;
   }
   playbackEngine.service();
-}
-
-void Application::dispatchRadioPacket() {
-  switch (radioTransport.takePacket()) {
-    case RadioTransport::TOKEN_MESSAGE: {
-      setMode(Mode::PAUSED);
-      outputController.setOutput(false);
-      if (radioTransport.receiveMessage()) {
-        setMode(Mode::PLAYBACK);
-      } else {
-        outputController.setErrorIndicator(true);
-      }
-      break;
-    }
-    case RadioTransport::TOKEN_MANUAL: { // special case manual transmission
-      uint32_t value = radioTransport.decodeInteger();
-      if (value > 1) {
-        serialConsole.println(F("Invalid manual packet value"));
-        outputController.setErrorIndicator(true);
-        break;
-      }
-      setMode(Mode::REMOTE_MANUAL);
-      manualControl.setState(value);
-      break;
-    }
-    case RadioTransport::TOKEN_SPEED: { // speed was transmitted
-      if (!setSpeed(radioTransport.decodeInteger(), Source::RADIO_PACKET)) {
-        outputController.setErrorIndicator(true);
-      }
-      break;
-    }
-    case RadioTransport::TOKEN_PAUSE: { // pause was transmitted
-      if (!setPause(radioTransport.decodeInteger(), Source::RADIO_PACKET)) {
-        outputController.setErrorIndicator(true);
-      }
-      break;
-    }
-    case RadioTransport::TOKEN_FOLLOWER: { // follower control command received
-      if (!setFollow(radioTransport.decodeInteger(), Source::RADIO_PACKET)) {
-        serialConsole.println();
-        serialConsole.println(F("Invalid follower packet value"));
-        outputController.setErrorIndicator(true);
-      }
-      break;
-    }
-    default: { // invalid packet token
-      serialConsole.println(F("Invalid packet received"));
-      outputController.setErrorIndicator(true);
-    }
-  }
 }

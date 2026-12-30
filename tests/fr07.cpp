@@ -139,13 +139,13 @@ int main() {
   // Both console and radio setting commands use the same immediate follower mapping.
   selectConfiguration(true,true); radio.tx.clear(); Serial.rx={'>' ,'1','\r','\n'};
   application.service(); mapping(true,true,false,255);
-  assert(radio.tx.size()==1&&radio.tx[0][0]==RadioTransport::TOKEN_FOLLOWER&&radio.tx[0][4]==1);
+  assert(radio.tx.size()==1&&packetType(radio.tx[0])==Type::FOLLOWER&&controlValue(radio.tx[0])==1);
   Serial.rx={'>' ,'0','\r','\n'}; application.service(); mapping(true,false,false,255);
-  assert(radio.tx.size()==2&&radio.tx[1][0]==RadioTransport::TOKEN_FOLLOWER&&radio.tx[1][4]==0);
+  assert(radio.tx.size()==2&&packetType(radio.tx[1])==Type::FOLLOWER&&controlValue(radio.tx[1])==0);
   selectConfiguration(true,false); playbackEngine.setEnabled(false);
-  RF24::Packet p{}; p[0]=RadioTransport::TOKEN_FOLLOWER; p[4]=1; radio.rx.push_back(p);
+  auto p=radioControl(Type::FOLLOWER,1); radio.rx.push_back(p);
   application.service(); mapping(true,true,false,255);
-  p[4]=0; radio.rx.push_back(p); application.service(); mapping(true,false,false,255);
+  p=radioControl(Type::FOLLOWER,0); radio.rx.push_back(p); application.service(); mapping(true,false,false,255);
   // Manual code key uses the configured follower and never rewrites it.
   for(bool f:{false,true}) {
     application.setFollow(f, Application::Source::RADIO_PACKET); outputController.setErrorIndicator(false); EEPROM.clearLog(); radio.tx.clear();
@@ -154,7 +154,7 @@ int main() {
     application=Application();application.service();mockMillis+=5;application.service();
     mapping(true,f,false,255);
     assert(messageStore.followerEnabled()==f&&EEPROM.updates.empty());
-    assert(radio.tx.size()==1&&radio.tx[0][0]==RadioTransport::TOKEN_MANUAL);
+    assert(radio.tx.size()==1&&packetType(radio.tx[0])==Type::MANUAL_SET);
     Serial.rx.clear();
   }
   outputController.setOutput(false);

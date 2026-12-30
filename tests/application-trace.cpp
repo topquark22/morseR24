@@ -6,6 +6,7 @@
 #include "PlaybackEngine.h"
 #include "SerialConsole.h"
 #include "RadioTransport.h"
+#include "test_helpers.h"
 #include "EEPROM.h"
 #include "playback_clock.h"
 #include <cassert>
@@ -49,13 +50,6 @@ static void record(const char* label) {
 }
 static void queue(std::string s) { for(unsigned char c:s) Serial.rx.push_back(c); }
 static void command(std::string s) {queue(s);loop();record("serial");}
-static Packet control(int token,uint32_t val) {
-  Packet p{};p[0]=token;for(int i=1;i<=4;i++)p[i]=(val>>(8*(4-i)))&255;return p;
-}
-static Packet text(std::string s) {
-  Packet p{};p[0]=RT::TOKEN_MESSAGE;assert(s.size()<=31);
-  std::memcpy(p.data()+1,s.data(),s.size());return p;
-}
 static void incoming(Packet p) {radio.rx.push_back(p);loop();record("radio");}
 static void cycle() {
   for(unsigned i=0;i<20000;i++) {
@@ -71,7 +65,7 @@ static void followerSerial() {
   if(++checks==4){queue(">1\r\n>0\n");serialAvailableHook=nullptr;}
 }
 static void followerRadio() {
-  if(++checks==3) {radio.rx.push_back(control(RT::TOKEN_FOLLOWER,1));radio.rx.push_back(control(RT::TOKEN_FOLLOWER,0));radioAvailableHook=nullptr;}
+  if(++checks==3) {radio.rx.push_back(radioControl(Type::FOLLOWER,1));radio.rx.push_back(radioControl(Type::FOLLOWER,0));radioAvailableHook=nullptr;}
 }
 int main(int argc,char**argv) {
   assert(argc==2);const std::string role=argv[1];
@@ -99,13 +93,19 @@ int main(int argc,char**argv) {
   } else {
     cycle();record("initial playback");
     mockMillis+=messageStore.pauseDuration();loop();checks=0;radioAvailableHook=followerRadio;cycle();record("mid-playback follower");
-    for(auto p:{control(RT::TOKEN_MANUAL,1),control(RT::TOKEN_FOLLOWER,1),control(RT::TOKEN_SPEED,200),control(RT::TOKEN_PAUSE,6000),control(RT::TOKEN_MANUAL,2),control(99,0),control(RT::TOKEN_MANUAL,0)}) incoming(p);
-    radio.rx={text("HELLO"),text("")};loop();record("valid message");
-    radio.rx={text("PARTIAL")};loop();record("timeout");
-    radio.rx={text("INVALID"),control(RT::TOKEN_MANUAL,1)};loop();record("wrong fragment");
-    radio.rx={text("")};loop();record("clear");
-    radio.rx={text("XYZ"),text("")};loop();record("new message");
-    radio.rx={control(RT::TOKEN_FOLLOWER,0),control(RT::TOKEN_MANUAL,1)};loop();record("follower while playing");
+    for(auto p:{radioControl(Type::MANUAL_SET,1),radioControl(Type::FOLLOWER,1),radioControl(Type::SPEED,200),radioControl(Type::PAUSE,6000),radioControl(Type::MANUAL_SET,2),radioControl(static_cast<Type>(99),0),radioControl(Type::MANUAL_SET,0)}) incoming(p);
+    auto receive=[](std::vector<Packet> frames) {
+      radio.rx.assign(frames.begin(),frames.end());
+      while(!radio.rx.empty()) loop();
+    };
+    receive(messagePackets("HELLO"));record("valid message");
+    auto partial=messagePackets("PARTIAL");partial.pop_back();
+    receive(partial);mockMillis+=1000;loop();record("timeout");
+    auto bad=messagePackets("INVALID");bad[1][2]=1;bad.pop_back();
+    receive(bad);record("wrong fragment");
+    receive(messagePackets(""));record("clear");
+    receive(messagePackets("XYZ"));record("new message");
+    radio.rx={radioControl(Type::FOLLOWER,0),radioControl(Type::MANUAL_SET,1)};loop();record("follower while playing");
     loop();record("manual takeover");
   }
 }

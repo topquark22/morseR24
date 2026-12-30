@@ -65,10 +65,10 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 | manual | Cooperative debounced key handling, manual control and interruption, held-key/command priority, settings in key mode, editor ownership and reset-only slave key mode |
 | playback | Simulated-clock playback, cancellation, repeat/resume, rollover, concurrent serial/radio commands, idle-playback startup under continuous input, follower continuity and diagnostic backpressure |
 | radio-protocol | Isolated v7 codec: eight golden frame types, 241 lengths, fragment indices, CRC, padding, control fields, buffer guards and generated frames |
-| radio-direct | Cached packets, byte order, receive rollback, role guards and message boundaries |
-| end-to-end | All 241 stored message lengths (0–240 bytes), transmission of exactly one empty terminator, reception and stable EEPROM on subsequent playback |
+| radio-direct | Typed controls, one-frame service, all message lengths, malformed/duplicate fragments, inactivity rollover, cancellation and role guards |
+| end-to-end | All 241 stored message lengths (0–240 bytes), indexed fragments and matching BEGIN/END, atomic reception and stable EEPROM on subsequent playback |
 | playback-trace | 3,753 deterministic playback traces |
-| radio-trace | 30,295 deterministic radio transmission traces, including fragment failures and control packets |
+| radio-trace | 35,361 deterministic radio transmission traces, including fragment failures and control packets |
 | application-trace | Complete master, standalone and slave interaction traces |
 
 The trace tests compare SHA-256 digests against `expected.sha256` rather
@@ -76,7 +76,9 @@ than storing several megabytes of trace files. The playback/application
 references originate from the verified Phase 2 refactor and include the
 reviewed Phase 3 cooperative playback, status and idle-start changes, and the
 Phase 4.1 key-debouncer initialization and explicit playback ownership changes;
-the radio references include the Phase 2 audit's duplicate-terminator correction.
+the Phase 4.3 radio/application references incorporate the reviewed v7 wire
+format, 10 ms inter-frame waits, and cooperative receiver; playback and
+standalone traces are unchanged from 4.2.
 The runner never changes the expected digests. If a trace fails, inspect
 the actual file in `tests/.build/<configuration>/` and compare it with a
 run of the known-good revision. Update the expected digests only after

@@ -33,6 +33,7 @@ private:
     LOCAL_SERIAL,
     REMOTE_MANUAL,
     EDITING,
+    RECEIVING,
     PAUSED,
     FAULT
   };
@@ -43,7 +44,6 @@ private:
   void setManualKeyState(bool value);
   void serviceTransmitter();
   void serviceReceiver();
-  void dispatchRadioPacket();
   void publishMessage();
 
   Mode mode_ = Mode::PLAYBACK;

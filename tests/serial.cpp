@@ -67,9 +67,7 @@ static void committed(const std::string& expected,bool master) {
   assert((playbackEngine.state()==PlaybackEngine::State::IDLE)==expected.empty());
   if(expected.empty()) assert(!outputController.logicalSignal());
   if(master) {
-    std::string transmitted;
-    for(auto p:radio.tx) {assert(p[0]==RadioTransport::TOKEN_MESSAGE);for(int i=1;i<32&&p[i];i++)transmitted+=char(p[i]);}
-    assert(transmitted==expected&&radio.tx.back()[1]==0);
+    assert(radio.tx==messagePackets(expected));
   }else assert(radio.tx.empty());
 }
 static void editCase(bool master,const std::string& stream,const std::string& expected,bool invalid,bool truncated=false) {
@@ -235,7 +233,7 @@ static void explicitClear(bool master) {
         fixture(master);feed(stream,split,true);application.service();verifyPending=false;
         committed("",master);
         assert(EEPROM.updates.size()==1&&EEPROM.data[0]==0);
-        assert(radio.tx.size()==(master?1:0));
+        assert(radio.tx.size()==(master?2:0));
         assert(messageStore.stagedLength()==0&&!outputController.logicalSignal());
         assert(Serial.output.find("-- Message cleared")!=std::string::npos);
         assert(Serial.output.find("Enter a nonempty message")==std::string::npos);
@@ -244,7 +242,7 @@ static void explicitClear(bool master) {
         application.service();consumed();
         assert(outputController.logicalSignal()&&!playbackEngine.enabled());
         assert(messageStore.messageLength()==0&&EEPROM.updates.size()==1);
-        assert(radio.tx.size()==(master?2:0));
+        assert(radio.tx.size()==(master?3:0));
         ++cases;
       }
     }

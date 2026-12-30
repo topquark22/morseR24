@@ -6,6 +6,7 @@
 #include "PlaybackEngine.h"
 #include "SerialConsole.h"
 #include "RadioTransport.h"
+#include "test_helpers.h"
 #define radio (*mockRadio)
 #include "EEPROM.h"
 #include <cassert>
@@ -100,7 +101,7 @@ static void startupKey(R role,bool early,bool late) {
   assert(application.localKeyActive()&&!playbackEngine.enabled());
   assert(outputController.logicalSignal()==late&&pinWrites[C::PIN_OUT_]==(late?LOW:HIGH));
   assert(radio.tx.size()==(role==R::MASTER?1:0));
-  if(role==R::MASTER) assert(radio.tx[0][0]==RadioTransport::TOKEN_MANUAL&&radio.tx[0][4]==late);
+  if(role==R::MASTER) assert(packetType(radio.tx[0])==Type::MANUAL_SET&&controlValue(radio.tx[0])==late);
   if(role==R::SLAVE) assert(radio.listening);
   mockMillis+=10;loop();
   assert(application.localKeyActive()&&radio.tx.size()==(role==R::MASTER?1:0));

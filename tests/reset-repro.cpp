@@ -67,9 +67,7 @@ static void committed(const std::string& expected,bool master) {
   assert((playbackEngine.state()==PlaybackEngine::State::IDLE)==expected.empty());
   if(expected.empty()) assert(!outputController.logicalSignal());
   if(master) {
-    std::string transmitted;
-    for(auto p:radio.tx) {assert(p[0]==RadioTransport::TOKEN_MESSAGE);for(int i=1;i<32&&p[i];i++)transmitted+=char(p[i]);}
-    assert(transmitted==expected&&radio.tx.back()[1]==0);
+    assert(radio.tx==messagePackets(expected));
   }else assert(radio.tx.empty());
 }
 static void editCase(bool master,const std::string& stream,const std::string& expected,bool invalid,bool truncated=false) {

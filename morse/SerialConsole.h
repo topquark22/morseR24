@@ -19,6 +19,9 @@ public:
   void playbackCharacter(char c, bool invalid);
   void playbackNewline();
 
+  // Nonessential diagnostics can be skipped instead of waiting for UART capacity.
+  bool canWrite(uint8_t count) { return Serial.availableForWrite() >= count; }
+
   // Keep the existing synchronous diagnostics behind the console interface.
   template<typename T> void print(T value) { Serial.print(value); }
   template<typename T> void print(T value, int base) { Serial.print(value, base); }

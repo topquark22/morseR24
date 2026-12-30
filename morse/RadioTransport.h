@@ -2,15 +2,37 @@
 
 #include <Arduino.h>
 #include <RF24.h>
+#include <GPIOUtils.h>
+#include "RadioProtocol.h"
 
 class RadioTransport {
 public:
-  // Legacy packet tokens (first byte of every 32-byte frame).
-  static constexpr int TOKEN_MANUAL = 1;
-  static constexpr int TOKEN_SPEED = 2;
-  static constexpr int TOKEN_PAUSE = 3;
-  static constexpr int TOKEN_MESSAGE = 4;
-  static constexpr int TOKEN_FOLLOWER = 5;
+  enum class TxResult : uint8_t {
+    OK,
+    FAILED,
+    HARDWARE_FAULT
+  };
+
+  enum class ReceiveResult : uint8_t {
+    NONE,
+    MESSAGE_STARTED,
+    MESSAGE_COMMITTED,
+    MESSAGE_FAILED,
+    MESSAGE_TIMEOUT,
+    CONTROL,
+    INVALID_PACKET
+  };
+
+  struct ReceiveEvent {
+    ReceiveResult result;
+    RadioProtocol::FrameType type = RadioProtocol::FrameType::INVALID;
+    uint32_t value = 0;
+
+    ReceiveEvent(ReceiveResult result,
+                 RadioProtocol::FrameType type = RadioProtocol::FrameType::INVALID,
+                 uint32_t value = 0)
+      : result(result), type(type), value(value) {}
+  };
 
   RadioTransport();
 
@@ -18,34 +40,30 @@ public:
   // Return a specific fault cause, or nullptr on success.
   const __FlashStringHelper* begin();
 
-  void transmitInteger(int tokenType, uint32_t value);
-  void transmitMessage();
+  // Synchronous one-way transmission. OK does not imply remote delivery.
+  TxResult transmitControl(RadioProtocol::FrameType type, uint32_t value);
+  TxResult transmitMessage();
 
-  // A successful available() permits peeking or taking the next packet.
-  // Peek retains it in the existing buffer; take releases the pending flag.
-  bool available();
-  uint8_t peekPacketType();
-  uint8_t takePacket();
-
-  // Decode the packet most recently taken, before another packet is read.
-  uint32_t decodeInteger() const;
-
-  // The initial message packet has already been taken. Assemble into the
-  // shared MessageStore staging area and commit only on successful reception.
-  bool receiveMessage();
+  // Check the deadline and process at most one frame. No waiting for data.
+  ReceiveEvent serviceReceive();
+  void cancelReceive();
 
 private:
-  static constexpr int COMM_BUFFER_SIZE = 32;
-  static constexpr int CHUNK_SIZE = COMM_BUFFER_SIZE - 1;
-  static constexpr int MAX_RECV_TIME = 1000;
+  static constexpr uint32_t MAX_RECV_TIME = 1000;
+  static constexpr uint8_t INTER_FRAME_MS = 10;
 
-  void clearCommBuffer(int tokenType);
-  bool writeRadioPacket();
-  int decodeCommBuffer();
+  TxResult writeRadioPacket();
+  ReceiveEvent receiveBegin();
+  ReceiveEvent receiveData();
+  ReceiveEvent receiveEnd();
+  ReceiveEvent failReceive(ReceiveResult result);
 
   RF24 radio_;
-  byte commBuffer_[COMM_BUFFER_SIZE] = {0};
-  bool packetPending_ = false;
+  RadioProtocol::Frame commBuffer_ = {0};
+  RadioProtocol::MessageMetadata expected_ = {};
+  uint16_t receivedCRC_ = RadioProtocol::CRC_INITIAL;
+  uint8_t nextIndex_ = 0;
+  OneShotEvent receiveTimer_{MAX_RECV_TIME};
 };
 
 extern RadioTransport radioTransport;

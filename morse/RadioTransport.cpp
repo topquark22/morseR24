@@ -1,7 +1,14 @@
 #include "RadioTransport.h"
+#include <string.h>
 #include "Configuration.h"
 #include "MessageStore.h"
 #include "SerialConsole.h"
+
+namespace RP = RadioProtocol;
+using Type = RP::FrameType;
+using Result = RadioTransport::ReceiveResult;
+
+static_assert(RP::MAX_MESSAGE_LENGTH == MessageStore::MESSAGE_SIZE, "Radio and storage capacities must agree");
 
 RadioTransport radioTransport;
 
@@ -50,9 +57,19 @@ const __FlashStringHelper* RadioTransport::begin() {
   radio_.setPALevel(power);
   radio_.setChannel(channel);
 
+  radio_.setAddressWidth(5);
+  radio_.setPayloadSize(RP::FRAME_SIZE);
+  radio_.setCRCLength(RF24_CRC_16);
+  // This also disables ACK payloads in RF24 1.4.7.
+  radio_.disableDynamicPayloads();
+
   // The radio link is one-way; disable hardware acknowledgments and retries.
   radio_.setAutoAck(false);
   radio_.setRetries(0, 0);
+  radio_.flush_rx();
+  radio_.flush_tx();
+  receiveTimer_.begin();
+  cancelReceive();
 
   if (configuration.transmitMode()) {
     radio_.openWritingPipe(deviceID); // Get NRF24L01 ready to transmit
@@ -65,133 +82,163 @@ const __FlashStringHelper* RadioTransport::begin() {
   return nullptr;
 }
 
-void RadioTransport::clearCommBuffer(int tokenType) {
-  commBuffer_[0] = tokenType;
-  for (int k = 1; k < CHUNK_SIZE; k++) {
-    commBuffer_[k] = 0;
+RadioTransport::TxResult RadioTransport::writeRadioPacket() {
+  if (radio_.write(commBuffer_, RP::FRAME_SIZE)) {
+    return TxResult::OK;
   }
+  serialConsole.println(F("Radio TX failed"));
+  // RF24 can return from its hardware-failure deadline with CE still HIGH.
+  // Stop TX before discarding a failed payload; never retry automatically.
+  radio_.stopListening();
+  if (!radio_.isChipConnected()) {
+    return TxResult::HARDWARE_FAULT;
+  }
+  radio_.flush_tx();
+  return TxResult::FAILED;
 }
 
-bool RadioTransport::writeRadioPacket() {
-  if (!radio_.write(commBuffer_, COMM_BUFFER_SIZE)) {
-    serialConsole.println(F("Radio TX failed"));
-    return false;
-  }
-  return true;
-}
-
-void RadioTransport::transmitInteger(int tokenType, uint32_t value) {
+RadioTransport::TxResult RadioTransport::transmitControl(Type type, uint32_t value) {
   if (configuration.role() != Configuration::Role::MASTER) {
-    return;
+    return TxResult::OK;
   }
-  clearCommBuffer(tokenType);
-  commBuffer_[1] = (value >> 24) & 0xFF;
-  commBuffer_[2] = (value >> 16) & 0xFF;
-  commBuffer_[3] = (value >> 8) & 0xFF;
-  commBuffer_[4] = value & 0xFF;
-  writeRadioPacket();
+  if (!RP::encodeControl(commBuffer_, type, value)) {
+    serialConsole.println(F("Invalid radio control value"));
+    return TxResult::FAILED;
+  }
+  return writeRadioPacket();
 }
 
-void RadioTransport::transmitMessage() {
+RadioTransport::TxResult RadioTransport::transmitMessage() {
   if (configuration.role() != Configuration::Role::MASTER) {
-    return;
+    return TxResult::OK;
   }
   serialConsole.println(F("-- Transmitting message"));
-  clearCommBuffer(TOKEN_MESSAGE);
   const byte* message = messageStore.message();
-  const int message_len = messageStore.messageLength();
-  // An empty committed message needs only the empty termination chunk.
-  for (int j = 0; message_len > 0 && j <= message_len; j++) { // include terminating 0
-    byte b = message[j];
-    int dest = (j % CHUNK_SIZE) + 1;
-    commBuffer_[dest] = b;
-    if (0 == b || dest == CHUNK_SIZE) {
-      if (!writeRadioPacket()) {
-        return;
-      }
-      clearCommBuffer(TOKEN_MESSAGE);
-      delay(100); // allow time for receiver to process packet before sending the next
+  const uint8_t length = messageStore.messageLength();
+  const uint16_t crc = RP::calculateCRC(message, length);
+
+  if (!RP::encodeBegin(commBuffer_, length, crc)) {
+    return TxResult::FAILED;
+  }
+  TxResult result = writeRadioPacket();
+  if (result != TxResult::OK) {
+    return result;
+  }
+  const uint8_t count = RP::fragmentCount(length);
+  for (uint8_t index = 0; index < count; index++) {
+    if (!RP::encodeData(commBuffer_, message, length, index)) {
+      serialConsole.println(F("Invalid radio message data"));
+      return TxResult::FAILED;
+    }
+    delay(INTER_FRAME_MS);
+    result = writeRadioPacket();
+    if (result != TxResult::OK) {
+      return result;
     }
   }
-  // Exact positive multiples of CHUNK_SIZE already sent an empty chunk.
-  // Otherwise, send an empty chunk to signal end of transmission.
-  if (message_len == 0 || message_len % CHUNK_SIZE != 0) {
-    clearCommBuffer(TOKEN_MESSAGE);
-    writeRadioPacket();
+  if (!RP::encodeEnd(commBuffer_, length, crc)) {
+    return TxResult::FAILED;
   }
+  delay(INTER_FRAME_MS);
+  return writeRadioPacket();
 }
 
-uint32_t RadioTransport::decodeInteger() const {
-  uint32_t value = commBuffer_[1];
-  value = (value << 8) | commBuffer_[2];
-  value = (value << 8) | commBuffer_[3];
-  value = (value << 8) | commBuffer_[4];
-  return value;
-}
-
-bool RadioTransport::available() {
-  return configuration.role() == Configuration::Role::SLAVE &&
-      (packetPending_ || radio_.available());
-}
-
-uint8_t RadioTransport::peekPacketType() {
-  if (!packetPending_) {
-    radio_.read(commBuffer_, COMM_BUFFER_SIZE);
-    packetPending_ = true;
-  }
-  return commBuffer_[0];
-}
-
-uint8_t RadioTransport::takePacket() {
-  uint8_t tokenType = peekPacketType();
-  packetPending_ = false;
-  return tokenType;
-}
-
-/*
- * Append commBuffer_ bytes to message buffer
- * 
- * @return number of bytes appended, or -1 for an invalid packet
- */
-int RadioTransport::decodeCommBuffer() {
-  if (commBuffer_[0] != TOKEN_MESSAGE) {
-    serialConsole.print(F("Expected message packet; got packet of type: "));
-    serialConsole.println(commBuffer_[0]);
-    return -1;
-  }
-  int i;
-  for (i = 0; i < CHUNK_SIZE && commBuffer_[i + 1] > 0; i++) {
-  }
-  if (!messageStore.appendStaged(commBuffer_ + 1, i)) {
-    serialConsole.println(F("Invalid received message representation"));
-    return -1;
-  }
-  return i;
-}
-
-bool RadioTransport::receiveMessage() {
-  serialConsole.println(F("-- Receiving message"));
-  // first block already in buffer
-  messageStore.beginStaging(MessageStore::Stage::RADIO);
-  int bytesAppended = decodeCommBuffer();
-  while (bytesAppended > 0) {
-    int messageRecvTimeout = 0;
-    while (!radio_.available() && messageRecvTimeout < MAX_RECV_TIME) {
-      // wait for next packet
-      delay(10);
-      messageRecvTimeout += 10;
-    }
-    if (messageRecvTimeout >= MAX_RECV_TIME) {
-      serialConsole.println(F("Partial message timeout error"));
-      messageStore.discardStaged();
-      return false;
-    }
-    radio_.read(commBuffer_, COMM_BUFFER_SIZE);
-    bytesAppended = decodeCommBuffer();
-  }
-  if (bytesAppended < 0 || !messageStore.commitStaged()) {
+void RadioTransport::cancelReceive() {
+  if (receiveTimer_.is_active()) {
+    receiveTimer_.reset();
     messageStore.discardStaged();
-    return false;
   }
-  return true;
+}
+
+RadioTransport::ReceiveEvent RadioTransport::failReceive(Result result) {
+  receiveTimer_.reset();
+  messageStore.discardStaged();
+  return {result};
+}
+
+RadioTransport::ReceiveEvent RadioTransport::receiveBegin() {
+  RP::MessageMetadata metadata;
+  if (!RP::decodeMessageMetadata(commBuffer_, metadata)) {
+    return {Result::INVALID_PACKET, Type::BEGIN};
+  }
+  messageStore.beginStaging(MessageStore::Stage::RADIO);
+  expected_ = metadata;
+  nextIndex_ = 0;
+  receivedCRC_ = RP::CRC_INITIAL;
+  receiveTimer_.trigger();
+  return {Result::MESSAGE_STARTED};
+}
+
+RadioTransport::ReceiveEvent RadioTransport::receiveData() {
+  if (!receiveTimer_.is_active()) {
+    return {Result::NONE};
+  }
+  RP::DataFragment fragment;
+  if (!RP::decodeData(commBuffer_, expected_.length, fragment) ||
+      fragment.index > nextIndex_) {
+    return failReceive(Result::MESSAGE_FAILED);
+  }
+  if (fragment.index < nextIndex_) {
+    const byte* accepted = messageStore.stagedMessage() + fragment.index * RP::DATA_SIZE;
+    if (memcmp(accepted, fragment.data, fragment.length) != 0) {
+      return failReceive(Result::MESSAGE_FAILED);
+    }
+    return {Result::NONE};
+  }
+  if (!messageStore.appendStaged(fragment.data, fragment.length)) {
+    return failReceive(Result::MESSAGE_FAILED);
+  }
+  receivedCRC_ = RP::updateCRC(receivedCRC_, fragment.data, fragment.length);
+  nextIndex_++;
+  receiveTimer_.trigger();
+  return {Result::NONE};
+}
+
+RadioTransport::ReceiveEvent RadioTransport::receiveEnd() {
+  if (!receiveTimer_.is_active()) {
+    return {Result::NONE};
+  }
+  RP::MessageMetadata metadata;
+  if (!RP::decodeMessageMetadata(commBuffer_, metadata) || !(metadata == expected_) ||
+      nextIndex_ != RP::fragmentCount(expected_.length) ||
+      messageStore.stagedLength() != expected_.length || receivedCRC_ != expected_.crc) {
+    return failReceive(Result::MESSAGE_FAILED);
+  }
+  if (!receiveTimer_.read()) {
+    return failReceive(Result::MESSAGE_TIMEOUT);
+  }
+  receiveTimer_.reset();
+  if (!messageStore.commitStaged()) {
+    return failReceive(Result::MESSAGE_FAILED);
+  }
+  return {Result::MESSAGE_COMMITTED};
+}
+
+RadioTransport::ReceiveEvent RadioTransport::serviceReceive() {
+  if (configuration.role() != Configuration::Role::SLAVE) {
+    return {Result::NONE};
+  }
+  if (receiveTimer_.is_active() && !receiveTimer_.read()) {
+    return failReceive(Result::MESSAGE_TIMEOUT);
+  }
+  if (!radio_.available()) {
+    return {Result::NONE};
+  }
+  radio_.read(commBuffer_, RP::FRAME_SIZE);
+  const Type type = RP::decodeHeader(commBuffer_);
+  switch (type) {
+    case Type::BEGIN:
+      return receiveBegin();
+    case Type::DATA:
+      return receiveData();
+    case Type::END:
+      return receiveEnd();
+    default: {
+      uint32_t value;
+      if (!RP::decodeControl(commBuffer_, value)) {
+        return {Result::INVALID_PACKET, type};
+      }
+      return {Result::CONTROL, type, value};
+    }
+  }
 }
