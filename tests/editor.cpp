@@ -30,7 +30,8 @@ static void enqueue(const std::string& s) {
 }
 static void hook() {
   if(!Serial.rx.empty() || Serial.output.size()==lastOutput) return;
-  // Inject the next console entry only once the editor has reported a preview or rejection.
+  // Inject the next line only after the editor has printed its prompt.
+  assert(Serial.output.size()>=2 && Serial.output.compare(Serial.output.size()-2,2,"> ")==0);
   assert(nextLine<lines.size());
   assert(!playbackEngine.enabled() && pinWrites[Configuration::PIN_OUT_]==HIGH && pinWrites[Configuration::PIN_OUT]==LOW);
   assert(messageStore.messageLength()==3 && !memcmp(messageStore.message(),"OLD",4));
@@ -51,6 +52,9 @@ static void run(bool master, std::vector<std::string> input, const std::string& 
   before=EEPROM.data; lines=input; nextLine=1; lastOutput=0;
   enqueue(lines[0]); serialAvailableHook=hook; loop();
   assert(nextLine==lines.size() && playbackEngine.enabled());
+  size_t prompts=0;
+  for(size_t pos=0;(pos=Serial.output.find("\n> \n",pos))!=std::string::npos;pos+=4) ++prompts;
+  assert(prompts==lines.size()-1);
   assert(messageStore.messageLength()==expected.size() && !memcmp(messageStore.message(),expected.c_str(),expected.size()+1));
   assert(EEPROM.updates.size()==expected.size()+1);
   auto after=before; memcpy(after.data(),expected.c_str(),expected.size()+1); assert(EEPROM.data==after);

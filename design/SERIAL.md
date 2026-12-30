@@ -180,6 +180,8 @@ Before each append, calculate remaining capacity using bounded lengths, then app
 
 By design the editor may stay open indefinitely while the user types, and the transmitter is permitted to remain exclusively in its editor throughout that interval. The previous committed message and EEPROM remain untouched. Do not make an inter-line timeout automatically commit or delete anything, or invent a required new cancel or escape command. Reset discards uncommitted staging and reads the existing EEPROM record normally. A blank line remains the ordinary completion mechanism; the user can then enter another replacement.
 
+Print the prompt `> ` before waiting for each continuation line, including after a rejected or truncated line. End the prompt line when the input line arrives, so preview, diagnostics and resumed playback start on their own lines. Do not print the prompt outside the editor.
+
 ### 5.2 Commit and failure
 
 A valid blank line in EDITING with nonempty staging is the only event that commits the staged text, including at exactly 239 bytes; do not interpret that blank line as a separate clear. A blank line as the first line of entry, including after an edit error has restarted entry with empty staging, deliberately clears the previous message and exits EDITING. Validate the full length/representation, stop/cancel any transmit operation holding the old text, replace the committed text via the store, and save the existing EEPROM representation synchronously. Return the editor to TOP_LEVEL and resume normal application servicing; restart from the beginning if the controller permits, and in master mode request a single new radio message transaction. A further genuine blank line outside editing deliberately clears the message.

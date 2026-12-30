@@ -262,7 +262,9 @@ void SerialConsole::editMessage(LineResult result) {
         Serial.println(F("-- Maximum message size reached; blank line commits message"));
       }
     }
+    Serial.print(F("> "));
     result = readLine();
+    Serial.println();
   }
   application.finishMessageEdit();
 }
