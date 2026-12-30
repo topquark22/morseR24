@@ -283,4 +283,4 @@ Similarly, the inverted output D3 could be used to drive a P-channel MOSFET such
 
 ### Auxiliary control
 
-By utilizing test mode, a device *A* running *morseR24* can be used as an auxiliary radio from a secondary device *B* running different code. See [aux](aux/) for a simple example.
+By utilizing test mode, a device *A* running *morseR24* can be used as an auxiliary radio from a secondary device *B* running different code. See [aux_control](aux_control/) for a simple example.

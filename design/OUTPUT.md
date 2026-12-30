@@ -164,7 +164,7 @@ Use one GPIOUtils `Debounce` instance for D6 with explicit INPUT_PULLUP and an a
 - In master mode, entering LOCAL_KEY or each subsequent state change submits the current absolute manual state. Standalone changes locally only. Slave local key control never causes radio transmission.
 - A key held at startup enters LOCAL_KEY as soon as the device is configured and able to drive output; the local output follows the actual debounced key level immediately (including ON if held). No special startup-pulse suppression is required. Sample D6 as early as possible, latch startup manual-mode intent and reinitialize the debouncer from the actual pin when normal service begins. If the key was held when Debounce first began but is released before normal servicing, retain the startup manual-mode selection with S=0 rather than replaying a stale ON. If the bootloader never exposes the initial low level to the sketch, the first stable press during normal operation still enters LOCAL_KEY. No guarantee of sampling a pulse entirely within reset/bootloader time.
 
-No manual-mode EEPROM state is necessary. Retain the auxiliary controller's reset/hold/release procedure and support regular key toggles without changes to aux/aux.ino.
+No manual-mode EEPROM state is necessary. Retain the auxiliary controller's reset/hold/release procedure and support regular key toggles without changes to aux_control/aux_control.ino.
 
 ### 6.2 Serial control, exit and key rearming
 
