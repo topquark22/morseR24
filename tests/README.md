@@ -53,7 +53,7 @@ Playback tests advance a simulated millisecond clock and observe the actual outp
 | startup | All 256 startup configurations, all message banks, and fixed-at-reset jumper configuration |
 | store | EEPROM layout, bounded reads, initialization, settings and staging/rollback |
 | fr05 | Timing validation, overflow and 32-bit phase bounds |
-| fr07, output | GPIO polarity, PWM/ADC, secondary output, and fault/status behaviour |
+| fr07, output | GPIO polarity, periodic PWM/ADC and live duty changes, secondary output, and fault/status behaviour |
 | fr10 | Startup faults, diagnostics, rollover, EEPROM preservation and radio error handling |
 | fr13, encoder | Morse and alternate encoding modes, byte classification, spacing and bounded encoding |
 | item1 | Phase 1 audit regression: editor, clear, persistence, radio and local manual output |

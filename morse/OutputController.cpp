@@ -21,10 +21,27 @@ void OutputController::begin() {
 #ifdef _MORSER24_USE_PWM
 void OutputController::initPWM() {
   pwmInput_.begin();
+  pwmDuty_ = adcToU8(pwmInput_.read());
+  pwmSampleTimer_.start();
 }
 
-int OutputController::getPWM() {
-  return adcToU8(pwmInput_.read());
+int OutputController::getPWM() const {
+  return pwmDuty_;
+}
+
+void OutputController::servicePWM() {
+  if (faultActive_ || !pwmSampleTimer_.expired()) {
+    return;
+  }
+  // Sample once after a stall, rather than catching up missed periods.
+  pwmSampleTimer_.reset();
+  const uint8_t duty = adcToU8(pwmInput_.read());
+  if (duty != pwmDuty_) {
+    pwmDuty_ = duty;
+    if (logicalSignal_) {
+      analogWrite(Configuration::PIN_OUT, pwmDuty_);
+    }
+  }
 }
 #endif
 
@@ -37,7 +54,7 @@ void OutputController::setOutput(bool value) {
     digitalWrite(Configuration::PIN_OUT_, LOW);
   }
 #ifdef _MORSER24_USE_PWM
-  analogWrite(Configuration::PIN_OUT, value ? getPWM() : 0);
+  analogWrite(Configuration::PIN_OUT, value ? pwmDuty_ : 0);
 #else
   digitalWrite(Configuration::PIN_OUT, value);
 #endif

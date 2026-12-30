@@ -109,7 +109,7 @@ Convert and test one component at a time, keeping the sketch compilable between 
 ### 5.2 Phase 3 final audit closure
 
 - Item 1 — One-second communication-error indication: implemented using GPIOUtils OneShotEvent; host tests cover expiration, rollover, coalescing and persistent fault precedence. Physical verification remains pending.
-- Item 2 — Periodic A7 sampling and live PWM adjustment: pending.
+- Item 2 — Periodic A7 sampling and live PWM adjustment: implemented using a 10 ms GPIOUtils PeriodicTimer and cached duty. Host tests cover rollover, one-sample recovery after a stall, sustained ON, OFF caching and unchanged logical timing; physical verification remains pending.
 - Item 3 — Remove unnecessary idle-playback gating: pending.
 - Item 4 — Blocking legacy message reception: recommended for deferral until Phase 4; no change to the legacy packet format.
 - Item 5 — Single-packet RF24 write latency: hardware verification pending; do not introduce an unverified asynchronous driver.

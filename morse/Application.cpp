@@ -91,6 +91,9 @@ void Application::service() {
     return;
   }
   outputController.serviceStatus();
+#ifdef _MORSER24_USE_PWM
+  outputController.servicePWM();
+#endif
   if (serviceLocalKey()) {
     return;
   }

@@ -113,7 +113,12 @@ static void cancellation(Role role) {
       assert(playbackEngine.state()==State::IDLE&&playbackEngine.intervalDuration()==0);
       assert(delays.empty()&&EEPROM.updates.empty());
       clearTrace();mockMillis+=1000000;application.service();
-      assert(outputController.logicalSignal()==value&&gpioEvents.empty()&&Serial.output.empty());
+      assert(outputController.logicalSignal()==value&&Serial.output.empty());
+#ifdef _MORSER24_USE_PWM
+      for(auto e:gpioEvents) assert(std::get<0>(e)=='R'&&std::get<1>(e)==C::PIN_PWM);
+#else
+      assert(gpioEvents.empty());
+#endif
       ++cases;
     }
   }
@@ -350,6 +355,37 @@ static void statusAndBackpressure() {
   playbackEngine.service();assert(playbackEngine.state()==State::MESSAGE_PAUSE);
   assert(delays.empty());++cases;
 }
+#ifdef _MORSER24_USE_PWM
+static void livePWM() {
+  // The application services PWM independently of the current signal owner.
+  fixture(Role::STANDALONE,"TE",true);
+  adcRaw=0; outputController.initPWM();
+  command("^1\n");
+  assert(!playbackEngine.enabled()&&outputController.logicalSignal()&&pinWrites[C::PIN_OUT]==0);
+  adcRaw=1023; mockMillis+=9; application.service();
+  assert(pinWrites[C::PIN_OUT]==0);
+  gpioEvents.clear(); ++mockMillis; application.service();
+  assert((gpioEvents==std::vector<std::tuple<char,int,int>>{
+    {'R',C::PIN_PWM,1023},{'A',C::PIN_OUT,255}}));
+  assert(!playbackEngine.enabled()&&outputController.logicalSignal());
+  assert(pinWrites[C::PIN_OUT_]==LOW&&pinWrites[C::PIN_OUT2]==HIGH);
+
+  fixture(Role::STANDALONE,"TE",true);
+  adcRaw=0; outputController.initPWM(); enterPhase(State::MARK);
+  assert(playbackEngine.intervalDuration()==300&&pinWrites[C::PIN_OUT]==0);
+  adcRaw=512; mockMillis+=10; gpioEvents.clear(); application.service();
+  assert((gpioEvents==std::vector<std::tuple<char,int,int>>{
+    {'R',C::PIN_PWM,512},{'A',C::PIN_OUT,128}}));
+  assert(playbackEngine.state()==State::MARK&&outputController.logicalSignal());
+  assert(pinWrites[C::PIN_OUT_]==LOW&&pinWrites[C::PIN_OUT2]==HIGH);
+  mockMillis+=289; application.service();
+  assert(playbackEngine.state()==State::MARK&&pinWrites[C::PIN_OUT]==128);
+  ++mockMillis; application.service();
+  assert(playbackEngine.state()==State::SPACE&&!outputController.logicalSignal()&&pinWrites[C::PIN_OUT]==0);
+  assert(delays.empty()&&radio.tx.empty()&&EEPROM.updates.empty());
+  ++cases;
+}
+#endif
 int main() {
   assert(playbackEngine.enabled());
   pinInputs.fill(HIGH);pinWrites.fill(LOW);adcRaw=1023;
@@ -363,5 +399,8 @@ int main() {
     if(role!=Role::SLAVE) {partialCommands(role);editorWhilePlaying(role);resumeCommand(role);}
   }
   radioDuringMark();rolloverAndLateService();statusAndBackpressure();
+#ifdef _MORSER24_USE_PWM
+  livePWM();
+#endif
   std::cout<<cases<<" cooperative playback, cancellation, input, radio, timing and diagnostics cases passed\n";
 }

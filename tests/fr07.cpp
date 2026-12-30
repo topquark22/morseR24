@@ -67,13 +67,13 @@ int main() {
   // Verify every raw ADC scaling value from the actual GPIOUtils 2.4.4 header.
   for(unsigned i=0;i<1024;i++) assert(adcToU8(i)==(i*255U+511U)/1023U);
   adcRaw=512; outputController.initPWM(); assert(outputController.getPWM()==128);
-  adcRaw=513; assert(outputController.getPWM()==128);
-  adcRaw=514; assert(outputController.getPWM()==128);
-  adcRaw=517; assert(outputController.getPWM()==129);
-  adcRaw=2; assert(outputController.getPWM()==0);
-  adcRaw=1021; assert(outputController.getPWM()==255);
-  adcRaw=0; assert(outputController.getPWM()==0);
-  adcRaw=1023; assert(outputController.getPWM()==255);
+  adcRaw=513; mockMillis+=10; outputController.servicePWM(); assert(outputController.getPWM()==128);
+  adcRaw=514; mockMillis+=10; outputController.servicePWM(); assert(outputController.getPWM()==128);
+  adcRaw=517; mockMillis+=10; outputController.servicePWM(); assert(outputController.getPWM()==129);
+  adcRaw=2; mockMillis+=10; outputController.servicePWM(); assert(outputController.getPWM()==0);
+  adcRaw=1021; mockMillis+=10; outputController.servicePWM(); assert(outputController.getPWM()==255);
+  adcRaw=0; mockMillis+=10; outputController.servicePWM(); assert(outputController.getPWM()==0);
+  adcRaw=1023; mockMillis+=10; outputController.servicePWM(); assert(outputController.getPWM()==255);
 #else
   assert(adcReads==0);
 #endif
@@ -94,7 +94,7 @@ int main() {
       assert(EEPROM.updates.empty());
 #ifdef _MORSER24_USE_PWM
       int primary=findEvent('A',Configuration::PIN_OUT,s?q:0);
-      assert(adcReads-samplesBefore==(s?1:0));
+      assert(adcReads==samplesBefore); // Signal edges use the cached PWM duty.
 #else
       int primary=findEvent('D',Configuration::PIN_OUT,s?HIGH:LOW);
       assert(adcReads==samplesBefore);
