@@ -1,0 +1,39 @@
+{
+    "configurations": [
+        {
+            "name": "Arduino-morseR24n-Win",
+            "includePath": [
+                "${workspaceFolder}/morse",
+                "${env:ARDUINO_LIB}/RF24",
+                "${env:ARDUINO_LIB}/GPIOUtils/src",
+                "${env:ARDUINO15}/packages/arduino/hardware/avr/*/libraries/**",
+                "${env:ARDUINO15}/packages/arduino/hardware/avr/*/cores/arduino",
+                "${env:ARDUINO15}/packages/arduino/hardware/avr/*/variants/standard",
+                "${env:ARDUINO15}/packages/arduino/tools/avr-gcc/*/avr/include"
+            ],
+            "defines": [
+                "F_CPU=16000000L",
+                "ARDUINO"
+            ],
+            "compilerPath": "${env:ARDUINO15}/packages/arduino/tools/avr-gcc/7.3.0-atmel3.6.1-arduino7/bin/avr-g++.exe",
+            "compilerArgs": [
+                "-x",
+                "c++",
+                "-std=gnu++11",
+                "-mmcu=atmega328p"
+            ],
+            "intelliSenseMode": "windows-gcc-x64",
+            "cStandard": "c11",
+            "cppStandard": "c++17",
+            "browse": {
+                "path": [
+                    "${workspaceFolder}",
+                    "${env:ARDUINO_LIB}",
+                    "${env:ARDUINO15}/packages/arduino/hardware/avr/*/cores/arduino"
+                ],
+                "limitSymbolsToIncludedHeaders": true
+            }
+        }
+    ],
+    "version": 4
+}
